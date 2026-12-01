@@ -28,4 +28,4 @@ claude plugin validate . --strict                              # the marketplace
 - No credential in any plugin file. Tokens are set per user in the client (Claude Code `userConfig`, or the client's own MCP config).
 - URLs are fixed in the plugin. Other deploys or localhost go in the user's own client config (README).
 - Bump `version` in both manifests when a plugin changes, so clients see an update.
-- The URLs are placeholders (`*.invalid`) until a human deploys the servers; deploying and deciding who gets the plugin is a human call (v0 IDs).
+- The URLs are the Vercel deploys of `pkgs/watershed-api` (`ryuiki-resolver`) and `pkgs/catalog-factory` (`ryuiki-od-catalog-factory`). Moving a deploy means changing both manifests and the README together and bumping `version`. Deciding who gets the plugin is a human call (v0 IDs).
