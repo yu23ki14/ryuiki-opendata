@@ -16,14 +16,14 @@ pnpm catalog-factory build      # .vercel/output/: functions/api/factory.func, s
 pnpm catalog-factory verify     # typecheck + test + build + scripts/check-build.mjs (runs the built function behind config.json's routes)
 ```
 
-`WATERSHED_PARQUET=<URL or local file>` replaces the release parquet (`gh release download <tag> -p watersheds.parquet` for offline work). `KUKAN_URL` (e.g. `http://localhost:3000`) and `KUKAN_ORG` (default `ryuiki-opendata`) say where the write tools write; without `KUKAN_URL` they answer 503 `no_kukan`.
+`WATERSHED_PARQUET=<URL or local file>` replaces the release parquet (`gh release download <tag> -p watersheds.parquet` for offline work). `KUKAN_URL` (e.g. `http://localhost:3000`) and `KUKAN_ORG` (default `ryuiki-opendata`) say where the write tools write; without `KUKAN_URL` they answer 503 `no_kukan`. `KUKAN_BASIC_AUTH` (`user:password`) is for a KUKAN behind Basic auth (the closed deploy behind CloudFront).
 
 ## Layout
 
 - `src/mcp.ts` — tools `read_guide`, `get_watershed_geometry`, and the write tools `create_or_update_draft`, `get_upload_url`, `complete_upload`, `tag_watersheds`, `validate_draft`; resource `guide://registration`; `handleMcp` builds a fresh server per request with a `RequestContext` (`kukanToken()` throws `MissingTokenError` when none was sent).
 - `src/token.ts` — the KUKAN token from `Authorization: Bearer` or `/mcp/<token>` (both → same value; two different ones → 400).
 - `src/guide.ts` — the guide text and the limits it states. `src/rules.ts` (`validatePackage`) checks the same rules' _form_: change both together. **Licence judgement is not in the tools** (decided 2026-12-01): whether a source may be published is the agent's call, guided by the guide, and the reviewer's — do not add licence allow/deny checks to `validate_draft` or the writer.
-- `src/kukan.ts` — `KukanClient`, the `/api/v1` routes used (camelCase; `extras` is an object; a draft PUT is partial but replaces `extras` whole, so the writer always sends the merged object). Never add publish/delete/purge or `/api/3`.
+- `src/kukan.ts` — `KukanClient`, the `/api/v1` routes used (camelCase; `extras` is an object; a draft PUT is partial but replaces `extras` whole, so the writer always sends the merged object). Never add publish/delete/purge or `/api/3`. The caller's token goes in `X-KUKAN-API-Key`, never `Authorization`: that header carries `KUKAN_BASIC_AUTH` as `Basic …` (a Bearer there is a 401 at CloudFront; `test/fakeKukan.ts` refuses one).
 - `src/writer.ts` — `Writer`: KUKAN's `PUT /packages/{id}` also updates _active_ packages (as a full replacement), so every PUT re-reads the draft right before it and sends the whole body (name, title, notes, licenseId, ownerOrg, extras). Any org editor may update another contributor's factory draft (KUKAN's draft access); `creatorUserId` stays the first author. Every write first refuses a published package of that name (409 `published`) or a draft without `extras.factory` (409 `not_factory_draft`). `ownerOrg` and `factory` are set by the server, `licenseId` by the agent (`license_id`, default `CC-BY-4.0`, kept on later updates); `watershed_ids`/`watershed_id_version`/`watershed_tagging` only by `tag_watersheds`. KUKAN sets `creatorUserId` from the caller's token. Resources carry `extras.factory_role` (`data` / `processing_record`).
 - `tag_watersheds`: `clip` must name its `watershed_id` (other taggings must not) → that unit + ancestors, after checking the data touches that very unit (at the deepest level the extent's tiles allow); otherwise level by level while exactly one unit is hit (several level-1 systems → all of them). Uses watershed-api's `intersect` (PMTiles).
 - `src/geometry.ts` — `GeometryReader`: finds the row group whose `bbox` statistics contain the unit's outlet (from `watershed_ids.csv`), reads its `watershed_id` chunk, then the one row. `areaKm2` uses pyflwdir's sphere (R = 6,371,000 m), so it equals `area_km2` for the cell outlines.
@@ -45,13 +45,13 @@ The test KUKAN is disposable and may hold v0 IDs. In a KUKAN checkout (v0.51.1):
 
 ## Deploy (Vercel)
 
-A separate Vercel project: Root Directory `pkgs/catalog-factory`, "Include files outside the root directory" on (the bundle inlines `../../data/watersheds/japan`), Framework Other, Node 24; `vercel.json` runs `pnpm build` and Vercel deploys `.vercel/output/` as-is. No secrets (tokens come with each request); set `KUKAN_URL` (and `KUKAN_ORG` if not `ryuiki-opendata`) to the test KUKAN, which must be reachable from Vercel. Never point it at the production KUKAN while IDs are v0.
+A separate Vercel project: Root Directory `pkgs/catalog-factory`, "Include files outside the root directory" on (the bundle inlines `../../data/watersheds/japan`), Framework Other, Node 24; `vercel.json` runs `pnpm build` and Vercel deploys `.vercel/output/` as-is. Tokens come with each request; set `KUKAN_URL` (and `KUKAN_ORG` if not `ryuiki-opendata`) to the test KUKAN, which must be reachable from Vercel. If that KUKAN is behind Basic auth, set `KUKAN_BASIC_AUTH` as a Sensitive environment variable — the only secret here, never in a tool result. The presigned upload URLs KUKAN returns must be reachable without Basic auth (agents PUT to them directly). Never point it at the production KUKAN while IDs are v0.
 
 After the first deploy, in the project's Firewall add a **Rate limit** custom rule: If Request Path starts with `/mcp` or `/geometry`, Fixed window 60 s, 120 requests, keyed by IP, action Too Many Requests (429). Vercel's request logs may keep the `/mcp/<token>` path: that is why tokens must expire. Deploying publishes the v0 IDs and the factory: a human decides that.
 
 ## Invariants
 
-- Never log request URLs or paths (`/mcp/<token>` is a credential), never put the token in a tool result, never store it.
+- Never log request URLs or paths (`/mcp/<token>` is a credential), never put the token or `KUKAN_BASIC_AUTH` in a tool result, never store the token.
 - Polygons are never simplified here; the tool returns where to GET them, not the polygon (models should not carry geometry).
 - The guide says what a draft must satisfy, never how to make it (no per-source recipes).
 - Tests never touch the network or KUKAN: `test/fakeKukan.ts` is an in-memory KUKAN (draft access, creatorUserId, extras replaced on PUT, presigned upload) that also records calls, so tests assert publish/delete are never called.

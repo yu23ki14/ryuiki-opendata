@@ -28,7 +28,14 @@ export class FakeKukan {
   readonly storage = new Map<string, string>();
   private seq = 0;
 
-  constructor(readonly users: Record<string, User>) {}
+  /**
+   * `basicAuth` (`user:password`) puts the fake behind Basic auth, like the
+   * CloudFront in front of the deployed KUKAN: any other Authorization → 401.
+   */
+  constructor(
+    readonly users: Record<string, User>,
+    readonly basicAuth?: string,
+  ) {}
 
   private id(prefix: string) {
     this.seq += 1;
@@ -65,9 +72,18 @@ export class FakeKukan {
     const path = url.pathname.replace(/^\/api\/v1/, "");
     this.calls.push({ method, path });
     this.beforeRequest?.(method, path);
-    const token = /^Bearer (.+)$/.exec(
-      new Headers(init.headers).get("authorization") ?? "",
-    )?.[1];
+    const headers = new Headers(init.headers);
+    const auth = headers.get("authorization");
+    // KUKAN takes the token only from X-KUKAN-API-Key here; a Bearer would
+    // collide with Basic auth at CloudFront, so the factory must never send one.
+    if (auth?.startsWith("Bearer ")) return problem(401, "BEARER_SENT");
+    // Ungated, the factory must send no Authorization at all; gated, exactly the Basic one.
+    const basic =
+      this.basicAuth === undefined
+        ? null
+        : `Basic ${Buffer.from(this.basicAuth, "utf8").toString("base64")}`;
+    if (auth !== basic) return problem(401, "BASIC_AUTH_MISMATCH");
+    const token = headers.get("x-kukan-api-key") ?? undefined;
     const user = token ? this.users[token] : undefined;
     if (!user) return problem(401, "UNAUTHORIZED");
     const body = init.body ? JSON.parse(String(init.body)) : {};
