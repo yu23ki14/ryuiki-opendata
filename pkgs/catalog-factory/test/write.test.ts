@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Factory } from "../src/factory";
 import { GeometryReader } from "../src/geometry";
 import { handle } from "../src/http";
+import { kukanConfig } from "../src/load";
 import { DEFAULT_LICENSE_ID } from "../src/rules";
 import { BASE, FakeKukan, ORG } from "./fakeKukan";
 import { FIXTURE_PARQUET } from "./fixture";
@@ -448,5 +449,96 @@ describe("refusals", () => {
     const r = await call("create_or_update_draft", draftInput("ws-anon"));
     expect(r.body.error).toBe("no_token");
     expect(kukan.calls).toEqual([]);
+  });
+});
+
+describe("KUKAN behind Basic auth (KUKAN_BASIC_AUTH)", () => {
+  const GATE = "gate:s3cret-gate-pass";
+
+  function useGatedKukan(basicAuth: string | undefined) {
+    kukan = new FakeKukan(
+      { [ALICE]: { id: "user-alice", editorOf: [ORG.id] } },
+      GATE,
+    );
+    factory = new Factory(
+      fixtureService(),
+      new GeometryReader(() => asyncBufferFromFile(FIXTURE_PARQUET)),
+      releaseInfo("watersheds.parquet"),
+      { baseUrl: BASE, org: ORG.name, fetch: kukan.fetch, basicAuth },
+    );
+  }
+
+  it("reads KUKAN_BASIC_AUTH from the environment", () => {
+    expect(
+      kukanConfig({ KUKAN_URL: "https://kukan.test/", KUKAN_BASIC_AUTH: GATE }),
+    ).toEqual({
+      baseUrl: "https://kukan.test",
+      org: ORG.name,
+      basicAuth: GATE,
+    });
+    expect(kukanConfig({ KUKAN_URL: "https://kukan.test" })?.basicAuth).toBe(
+      undefined,
+    );
+  });
+
+  it("encodes a non-ASCII password as UTF-8", async () => {
+    const utf8Gate = "gate:流域パス";
+    kukan = new FakeKukan(
+      { [ALICE]: { id: "user-alice", editorOf: [ORG.id] } },
+      utf8Gate,
+    );
+    factory = new Factory(
+      fixtureService(),
+      new GeometryReader(() => asyncBufferFromFile(FIXTURE_PARQUET)),
+      releaseInfo("watersheds.parquet"),
+      { baseUrl: BASE, org: ORG.name, fetch: kukan.fetch, basicAuth: utf8Gate },
+    );
+    const r = await (await connect(ALICE))(
+      "create_or_update_draft",
+      draftInput("ws-gated-utf8"),
+    );
+    expect(r.isError, JSON.stringify(r.body)).toBe(false);
+  });
+
+  it("passes the gate with Basic auth and the token in X-KUKAN-API-Key", async () => {
+    useGatedKukan(GATE);
+    const call = await connect(ALICE);
+    const r = await call("create_or_update_draft", draftInput("ws-gated"));
+    expect(r.isError, JSON.stringify(r.body)).toBe(false);
+    expect(
+      kukan.packages.find((p) => p.name === "ws-gated")?.creatorUserId,
+    ).toBe("user-alice");
+    await upload(
+      call,
+      "ws-gated",
+      "data",
+      "dams.geojson",
+      JSON.stringify(DAMS),
+    );
+  });
+
+  it("is stopped at the gate without KUKAN_BASIC_AUTH, and never shows the gate's secret", async () => {
+    useGatedKukan(undefined);
+    const call = await connect(ALICE);
+    const r = await call("create_or_update_draft", draftInput("ws-gated"));
+    expect(r.isError).toBe(true);
+    expect(r.body.kukan_status).toBe(401);
+
+    useGatedKukan("gate:wrong-pass");
+    const wrong = await (await connect(ALICE))(
+      "create_or_update_draft",
+      draftInput("ws-gated"),
+    );
+    expect(wrong.body.kukan_status).toBe(401);
+    for (const body of [r.body, wrong.body]) {
+      const text = JSON.stringify(body);
+      for (const secret of [
+        "s3cret-gate-pass",
+        "wrong-pass",
+        btoa(GATE),
+        ALICE,
+      ])
+        expect(text).not.toContain(secret);
+    }
   });
 });

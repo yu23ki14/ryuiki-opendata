@@ -62,6 +62,8 @@ export class KukanClient {
     private readonly baseUrl: string,
     private readonly token: string,
     private readonly fetchImpl: Fetch = fetch,
+    /** `user:password` for a KUKAN behind Basic auth (CloudFront). */
+    private readonly basicAuth?: string,
   ) {}
 
   private async call<T>(
@@ -77,8 +79,15 @@ export class KukanClient {
   private raw(method: string, path: string, body?: unknown) {
     return this.fetchImpl(`${this.baseUrl}/api/v1${path}`, {
       method,
+      // The token goes in X-KUKAN-API-Key, so Authorization stays free for
+      // the Basic auth in front of a closed KUKAN.
       headers: {
-        authorization: `Bearer ${this.token}`,
+        "x-kukan-api-key": this.token,
+        ...(this.basicAuth
+          ? {
+              authorization: `Basic ${Buffer.from(this.basicAuth, "utf8").toString("base64")}`,
+            }
+          : {}),
         accept: "application/json",
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },

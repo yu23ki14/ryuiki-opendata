@@ -35,13 +35,17 @@ function make(
   return new Factory(watersheds, reader, release, kukan);
 }
 
-/** Read by the entry points only, so tests never pick up a shell's KUKAN. `KUKAN_URL` (e.g. https://kukan.example.jp) and `KUKAN_ORG` (the factory's organization name). */
+/** Read by the entry points only, so tests never pick up a shell's KUKAN. `KUKAN_URL` (e.g. https://kukan.example.jp), `KUKAN_ORG` (the factory's organization name) and `KUKAN_BASIC_AUTH` (`user:password`, for a KUKAN behind Basic auth). */
 export function kukanConfig(
   env: Record<string, string | undefined> = process.env,
 ): KukanConfig | null {
   const baseUrl = env.KUKAN_URL?.replace(/\/+$/, "");
   if (!baseUrl) return null;
-  return { baseUrl, org: env.KUKAN_ORG || "ryuiki-opendata" };
+  return {
+    baseUrl,
+    org: env.KUKAN_ORG || "ryuiki-opendata",
+    basicAuth: env.KUKAN_BASIC_AUTH || undefined,
+  };
 }
 
 /** The factory over inlined data files (the Vercel function). */
