@@ -48,7 +48,7 @@ claude mcp add --transport http ryuiki-factory-local http://localhost:5176/mcp -
 
 ```toml
 [mcp_servers.ryuiki-factory]
-url = "https://ryuiki-catalog-factory.invalid/mcp"
+url = "https://ryuiki-od-catalog-factory.vercel.app/mcp"
 bearer_token_env_var = "KUKAN_TOKEN"
 ```
 
@@ -58,7 +58,7 @@ bearer_token_env_var = "KUKAN_TOKEN"
 {
   "mcpServers": {
     "ryuiki-factory": {
-      "url": "https://ryuiki-catalog-factory.invalid/mcp",
+      "url": "https://ryuiki-od-catalog-factory.vercel.app/mcp",
       "headers": { "Authorization": "Bearer ${env:KUKAN_TOKEN}" }
     }
   }
@@ -71,7 +71,12 @@ Cursor は、版によってヘッダーの `${env:…}` が展開されない�
 
 ## URL について
 
-今の URL（`*.invalid`）は仮の値で、つながりません。本番のデプロイ先が決まったら差し替えます。
+| MCP                | URL                                                |
+| ------------------ | -------------------------------------------------- |
+| `ryuiki-watershed` | `https://ryuiki-resolver.vercel.app/mcp`           |
+| `ryuiki-factory`   | `https://ryuiki-od-catalog-factory.vercel.app/mcp` |
+
+factory の書き込み先は、Basic 認証で閉じた検証用の KUKAN です。KUKAN の画面に入るには、その ID とパスワードが要ります（管理者に聞いてください）。factory を使うだけなら要りません。
 
 ## ライセンス
 
