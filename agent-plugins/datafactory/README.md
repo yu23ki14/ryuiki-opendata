@@ -19,6 +19,8 @@
 
 ## 入れ方
 
+Claude のアプリ（デスクトップ・Web）で、入れてから 1 件を下書きして公開するまでの手順は [GETTING-STARTED.md](./GETTING-STARTED.md) にまとめています。
+
 ### Claude Code
 
 ```
@@ -67,7 +69,7 @@ bearer_token_env_var = "KUKAN_TOKEN"
 
 Cursor は、版によってヘッダーの `${env:…}` が展開されないことがありました。書き込みで「トークンがない」と返るときは、Cursor を更新してください。
 
-**Claude Chat（Web）・Cowork**：設定 → コネクタ → カスタムコネクタを追加。手順は [`pkgs/catalog-factory/AGENTS.md`](../../pkgs/catalog-factory/AGENTS.md) の「Connecting a client」にあります。
+**Claude Chat（Web）・Cowork**：プラグインを使わずに別の URL へつなぐときは、設定 → コネクタ → カスタムコネクタを追加（プラグインで使うなら [GETTING-STARTED.md](./GETTING-STARTED.md)）。手順は [`pkgs/catalog-factory/AGENTS.md`](../../pkgs/catalog-factory/AGENTS.md) の「Connecting a client」にあります。
 
 ## URL について
 
