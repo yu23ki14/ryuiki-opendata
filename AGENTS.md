@@ -55,7 +55,7 @@ Once steps 3–4 pass, commit, push, and open the PR without asking (the `/execu
 
 - Check `gh pr list --head <branch> --state all` first, so you never push to a merged/closed PR.
 - Commit/PR title: `feat(<pkg>): 〜`, `fix(<pkg>): 〜`, `chore: 〜`, `docs: 〜` (short, Japanese OK).
-- PR body follows `.github/PULL_REQUEST_TEMPLATE.md`: `Resolves #<n>`, acceptance-criteria checklist, `verify.sh` PASS lines, and a **data/licence impact** line (or "なし"). Map/UI changes get a screenshot attached with `gh pr create|edit --attach` (gh ≥ 2.99); never commit screenshots.
+- PR body follows `.github/PULL_REQUEST_TEMPLATE.md`: `Resolves #<n>`, acceptance-criteria checklist, `verify.sh` PASS lines, and a **data/licence impact** line (or "なし"). Map/UI changes get a screenshot attached with `gh pr create|edit --attach` (gh ≥ 2.99); never commit PR screenshots. Screenshots that a user guide needs may be committed next to it, after blanking out names, emails, chat history and service URLs, and shrinking them (≤1200 px wide).
 - One task per PR. Independent tasks → separate worktrees and PRs.
 - A PR stacked on another branch: say "merge #<lower> first" in its body, and once the lower PR merges, run `gh pr edit <n> --base main` before it is merged — GitHub does not retarget while the old base branch exists, so #19 merged into a dead branch instead of `main`. Changing the base does not start `check.yml` (a PR into a non-`main` base never ran it either), so then merge `origin/main` into the branch and push (#36).
 
