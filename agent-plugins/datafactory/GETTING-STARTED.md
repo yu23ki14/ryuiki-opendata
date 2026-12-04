@@ -7,7 +7,7 @@ Claude のアプリ（デスクトップ・Web）に datafactory を入れて、
 
 ## 用意するもの
 
-- 検証用 KUKAN のアカウント。組織 `ryuiki-opendata` の editor になっている必要があります。KUKAN の URL、画面に入るための Basic 認証の ID とパスワード、組織への追加は、管理者に頼んでください
+- 検証用 KUKAN のアカウント。組織 `ryuiki-opendata` の editor になっている必要があります。KUKAN の URL と組織への追加は、管理者に頼んでください
 - Skills とファイル作成が使える Claude のプラン
 
 ## 1. KUKAN の API トークンを発行する

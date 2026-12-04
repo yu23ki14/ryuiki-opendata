@@ -39,8 +39,6 @@ import {
 export type KukanConfig = {
   baseUrl: string;
   org: string;
-  /** `user:password` when KUKAN sits behind Basic auth (`KUKAN_BASIC_AUTH`). A server secret: never in a tool result. */
-  basicAuth?: string;
   /** Tests replace KUKAN with an in-memory fake. */
   fetch?: Fetch;
 };
@@ -67,12 +65,7 @@ export class Writer {
     private readonly config: KukanConfig,
     token: string,
   ) {
-    this.kukan = new KukanClient(
-      config.baseUrl,
-      token,
-      config.fetch,
-      config.basicAuth,
-    );
+    this.kukan = new KukanClient(config.baseUrl, token, config.fetch);
   }
 
   /** Refusals and KUKAN errors become tool results the agent can act on. */
