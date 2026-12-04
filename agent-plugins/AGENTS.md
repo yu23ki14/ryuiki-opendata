@@ -20,7 +20,7 @@ claude plugin validate . --strict                              # the marketplace
   - `.claude-plugin/plugin.json` — Claude Code. Repeats name/version/description/URLs (a test keeps them equal) and declares the servers inline with `type: "http"`; the factory gets `Authorization: Bearer ${user_config.kukan_token}` from a `sensitive` `userConfig`. Left empty, the header arrives as `Bearer` or unexpanded, and the factory reads both as "no token" (`pkgs/catalog-factory/src/token.ts`).
   - `skills/<name>/SKILL.md` — steps only. The registration rules live in `pkgs/catalog-factory/src/guide.ts` (served by `read_guide`); never copy them here. Every backticked `snake_case` tool name in a skill must exist in a server's `registerTool` (test).
   - `README.md` — install, the token, and per-client config (Codex, Cursor, Claude Chat) for other URLs.
-  - `GETTING-STARTED.md` — Claude app (desktop/web) walkthrough: install, connect with `Authorization: Bearer <token>`, draft one dataset, publish it in KUKAN. No URLs or Basic-auth credentials here (the README's URL table is the one place for URLs).
+  - `GETTING-STARTED.md` — Claude app (desktop/web) walkthrough: install, connect with `Authorization: Bearer <token>`, draft one dataset, publish it in KUKAN. No URLs here (the README's URL table is the one place for URLs).
 - `schemas/agent-plugins-1.0.0/` — the spec's JSON Schemas, vendored so tests need no network. Apache-2.0, from <https://github.com/agentplugins/agent-plugins-spec> (`schemas/1.0.0/`). Move to a newer version only once it is published at agent-plugins.org.
 - `test/plugins.test.ts` — covers every directory here that has a `plugin.json`. A new server needs its source added to `SERVER_SOURCES`.
 

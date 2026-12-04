@@ -78,10 +78,10 @@ Cursor は、版によってヘッダーの `${env:…}` が展開されない�
 | MCP `ryuiki-watershed`（流域解決）       | `https://resolver.ryuiki.org/mcp`   |
 | REST API（流域解決）                     | `https://resolver.ryuiki.org/v0/`   |
 | MCP `ryuiki-factory`（登録ファクトリー） | `https://od-factory.ryuiki.org/mcp` |
-| KUKAN（検証用、Basic 認証）              | <https://catalog.ryuiki.org/>       |
+| KUKAN（検証用）                          | <https://catalog.ryuiki.org/>       |
 | 流域マップ（ブラウザで流域を見る）       | <https://map.ryuiki.org/>           |
 
-factory の書き込み先は、Basic 認証で閉じた検証用の KUKAN です。KUKAN の画面に入るには、その ID とパスワードが要ります（管理者に聞いてください）。factory を使うだけなら要りません。
+factory の書き込み先は検証用の KUKAN です。
 
 ## ライセンス
 

@@ -35,7 +35,7 @@ function make(
   return new Factory(watersheds, reader, release, kukan);
 }
 
-/** Read by the entry points only, so tests never pick up a shell's KUKAN. `KUKAN_URL` (e.g. https://kukan.example.jp), `KUKAN_ORG` (the factory's organization name) and `KUKAN_BASIC_AUTH` (`user:password`, for a KUKAN behind Basic auth). */
+/** Read by the entry points only, so tests never pick up a shell's KUKAN. `KUKAN_URL` (e.g. https://kukan.example.jp) and `KUKAN_ORG` (the factory's organization name). */
 export function kukanConfig(
   env: Record<string, string | undefined> = process.env,
 ): KukanConfig | null {
@@ -44,7 +44,6 @@ export function kukanConfig(
   return {
     baseUrl,
     org: env.KUKAN_ORG || "ryuiki-opendata",
-    basicAuth: env.KUKAN_BASIC_AUTH || undefined,
   };
 }
 
