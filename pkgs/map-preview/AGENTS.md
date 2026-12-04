@@ -41,7 +41,9 @@ GitHub release downloads send no CORS headers, so the browser cannot read them d
 
 ## Deploy (Vercel)
 
-Project settings: Root Directory `pkgs/map-preview` with "Include files outside the root directory" on (the build reads `../../data/watersheds`), Framework Vite, Output Directory `dist`, Node 24. Vercel detects the pnpm workspace and installs from the repo root. Set `VITE_MAPTILER_KEY` in the project's environment variables, and restrict that key to the deployed origins in the MapTiler dashboard (it ships to the browser). Deploying publishes `data/watersheds/` and the pinned release asset: a human decides that, as with any data release.
+Production: `https://map.ryuiki.org` (custom domain on the Vercel project). Links use this domain, never `*.vercel.app`.
+
+Project settings: Root Directory `pkgs/map-preview` with "Include files outside the root directory" on (the build reads `../../data/watersheds`), Framework Vite, Output Directory `dist`, Node 24. Vercel detects the pnpm workspace and installs from the repo root. Set `VITE_MAPTILER_KEY` in the project's environment variables, and restrict that key to the deployed origins (`https://map.ryuiki.org`) in the MapTiler dashboard (it ships to the browser). Deploying publishes `data/watersheds/` and the pinned release asset: a human decides that, as with any data release.
 
 ## Invariants
 

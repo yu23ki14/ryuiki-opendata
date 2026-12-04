@@ -36,8 +36,8 @@ pnpm catalog-factory verify     # typecheck + test + build + scripts/check-build
 
 The token is the contributor's own KUKAN API token (KUKAN UI → API tokens; give it an expiry). It is never a tool argument.
 
-- **Claude Code**: `claude mcp add --transport http ryuiki-factory https://<deploy>/mcp --header "Authorization: Bearer <KUKAN token>"` (Codex and other clients that take headers: the same header).
-- **Claude Chat (web) / Cowork**: Settings → Connectors → Add custom connector. As of 2026-12, the "Request headers" section of that dialog is a beta that only some organizations see, with header names approved by Anthropic ([docs](https://claude.com/docs/connectors/custom/remote-mcp)). If you see it, choose "No sign-in" and add `Authorization: Bearer <KUKAN token>`; otherwise register `https://<deploy>/mcp/<KUKAN token>` as the URL. The URL is then a credential: do not share it or screenshot it.
+- **Claude Code**: `claude mcp add --transport http ryuiki-factory https://od-factory.ryuiki.org/mcp --header "Authorization: Bearer <KUKAN token>"` (Codex and other clients that take headers: the same header).
+- **Claude Chat (web) / Cowork**: Settings → Connectors → Add custom connector. As of 2026-12, the "Request headers" section of that dialog is a beta that only some organizations see, with header names approved by Anthropic ([docs](https://claude.com/docs/connectors/custom/remote-mcp)). If you see it, choose "No sign-in" and add `Authorization: Bearer <KUKAN token>`; otherwise register `https://od-factory.ryuiki.org/mcp/<KUKAN token>` as the URL. The URL is then a credential: do not share it or screenshot it.
 
 ## Trying it against a local KUKAN
 
@@ -45,7 +45,9 @@ The test KUKAN is disposable and may hold v0 IDs. In a KUKAN checkout (v0.51.1):
 
 ## Deploy (Vercel)
 
-A separate Vercel project: Root Directory `pkgs/catalog-factory`, "Include files outside the root directory" on (the bundle inlines `../../data/watersheds/japan`), Framework Other, Node 24; `vercel.json` runs `pnpm build` and Vercel deploys `.vercel/output/` as-is. Tokens come with each request; set `KUKAN_URL` (and `KUKAN_ORG` if not `ryuiki-opendata`) to the test KUKAN, which must be reachable from Vercel. If that KUKAN is behind Basic auth, set `KUKAN_BASIC_AUTH` as a Sensitive environment variable — the only secret here, never in a tool result. The presigned upload URLs KUKAN returns must be reachable without Basic auth (agents PUT to them directly). Never point it at the production KUKAN while IDs are v0.
+Production: `https://od-factory.ryuiki.org` (custom domain on the Vercel project). Links and plugin manifests use this domain, never `*.vercel.app`.
+
+A separate Vercel project: Root Directory `pkgs/catalog-factory`, "Include files outside the root directory" on (the bundle inlines `../../data/watersheds/japan`), Framework Other, Node 24; `vercel.json` runs `pnpm build` and Vercel deploys `.vercel/output/` as-is. Tokens come with each request; set `KUKAN_URL` (and `KUKAN_ORG` if not `ryuiki-opendata`) to the test KUKAN (`https://catalog.ryuiki.org`), which must be reachable from Vercel. That KUKAN is behind Basic auth: set `KUKAN_BASIC_AUTH` as a Sensitive environment variable — the only secret here, never in a tool result. The presigned upload URLs KUKAN returns must be reachable without Basic auth (agents PUT to them directly). Never point it at the production KUKAN while IDs are v0.
 
 After the first deploy, in the project's Firewall add a **Rate limit** custom rule: If Request Path starts with `/mcp` or `/geometry`, Fixed window 60 s, 120 requests, keyed by IP, action Too Many Requests (429). Vercel's request logs may keep the `/mcp/<token>` path: that is why tokens must expire. Deploying publishes the v0 IDs and the factory: a human decides that.
 
