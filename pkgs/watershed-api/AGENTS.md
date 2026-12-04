@@ -37,6 +37,8 @@ pnpm watershed-api verify       # typecheck + test + build + scripts/check-build
 
 ## Deploy (Vercel)
 
+Production: `https://resolver.ryuiki.org` (custom domain on the Vercel project). Links and plugin manifests use this domain, never `*.vercel.app`.
+
 A separate Vercel project from `map-preview`: Root Directory `pkgs/watershed-api`, "Include files outside the root directory" on (the bundle inlines `../../data/watersheds/japan`), Framework Other, Node 24; `vercel.json` sets `pnpm build`, which leaves `.vercel/output/` for Vercel to deploy as-is. No secrets. Deploying publishes the v0 IDs: a human decides that.
 
 ## Invariants
