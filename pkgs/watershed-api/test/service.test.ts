@@ -5,7 +5,7 @@ import {
   shapesIntersectPolygon,
   toShapes,
 } from "../src/geo";
-import { simplifyMulti } from "../src/service";
+import { OVERLAPS_MAX_VERTICES, simplifyMulti } from "../src/service";
 import { buildIndex, parseCsv } from "../src/watershedIndex";
 import { fixtureService, RETIRED_CSV, rect } from "./fixture";
 
@@ -231,6 +231,103 @@ describe("intersect", () => {
       (await service.intersect({ type: "Point", coordinates: [139, 35] }, 9))
         .status,
     ).toBe(400);
+  });
+});
+
+describe("overlaps", () => {
+  type Body = {
+    data_m2: number;
+    overlaps: { id: string; overlap_m2: number }[];
+    touched: string[];
+  };
+  const m2Of = (b: Body, id: string) =>
+    b.overlaps.find((o) => o.id === id)?.overlap_m2 ?? 0;
+
+  it("measures the shared area per unit; a boundary sliver holds next to none", async () => {
+    // In 830307-5, its west edge ~9 m over 830307-4's east edge (lon 139.15).
+    const poly = {
+      type: "Polygon",
+      coordinates: [rect(139.1499, 35.59, 139.2, 35.62)],
+    };
+    const { status, body } = await service.overlaps(poly, 2);
+    expect(status).toBe(200);
+    const b = body as Body;
+    // ~4.5 km × 3.3 km
+    expect(b.data_m2).toBeGreaterThan(14e6);
+    expect(b.data_m2).toBeLessThan(16e6);
+    expect(m2Of(b, "830307-5") / b.data_m2).toBeGreaterThan(0.99);
+    // intersect counts the neighbour; the area it shares is a sliver.
+    const hit = await service.intersect(poly, 2);
+    expect((hit.body.watersheds as { id: string }[]).map((w) => w.id)).toEqual([
+      "830307-4",
+      "830307-5",
+    ]);
+    expect(m2Of(b, "830307-4")).toBeGreaterThan(0);
+    expect(m2Of(b, "830307-4") / b.data_m2).toBeLessThan(0.01);
+    expect(b.touched).toEqual([]);
+  });
+
+  it("counts the area once across tile buffers, and lists units points touch", async () => {
+    // Spans several z12 tiles of 830307-5.
+    const poly = {
+      type: "Polygon",
+      coordinates: [rect(139.16, 35.585, 139.24, 35.645)],
+    };
+    const b = (await service.overlaps(poly, 2)).body as Body;
+    expect(m2Of(b, "830307-5") / b.data_m2).toBeCloseTo(1, 2);
+    const pts = {
+      type: "MultiPoint",
+      coordinates: [
+        [139.19, 35.61],
+        [139.12, 35.6],
+      ],
+    };
+    const p = (await service.overlaps(pts, 2)).body as Body;
+    expect(p.data_m2).toBe(0);
+    expect(p.overlaps).toEqual([]);
+    expect(p.touched).toEqual(["830307-4", "830307-5"]);
+  });
+
+  it("refuses like intersect", async () => {
+    const big = { type: "Polygon", coordinates: [rect(130, 31, 142, 43)] };
+    expect((await service.overlaps(big, 1)).status).toBe(413);
+    expect((await service.overlaps({ type: "Nope" }, 1)).status).toBe(400);
+  });
+
+  it("413 too_complex past the vertex cap; never throws on odd polygons", async () => {
+    const n = OVERLAPS_MAX_VERTICES + 10;
+    const ring = Array.from({ length: n }, (_, i) => {
+      const a = (2 * Math.PI * i) / n;
+      return [139.19 + 0.005 * Math.cos(a), 35.61 + 0.005 * Math.sin(a)];
+    });
+    ring.push(ring[0]);
+    const big = await service.overlaps(
+      { type: "Polygon", coordinates: [ring] },
+      2,
+    );
+    expect(big.status).toBe(413);
+    expect(big.body.error).toBe("too_complex");
+    // A bow-tie and a two-point ring: an answer (200 or 400), not an exception.
+    for (const coordinates of [
+      [
+        [
+          [139.18, 35.6],
+          [139.2, 35.62],
+          [139.2, 35.6],
+          [139.18, 35.62],
+          [139.18, 35.6],
+        ],
+      ],
+      [
+        [
+          [139.18, 35.6],
+          [139.2, 35.62],
+        ],
+      ],
+    ]) {
+      const r = await service.overlaps({ type: "Polygon", coordinates }, 2);
+      expect([200, 400]).toContain(r.status);
+    }
   });
 });
 

@@ -16,7 +16,22 @@ export const LIMITS = {
 
 export const NAME_PATTERN = /^ws-[a-z0-9._-]+$/;
 
-export function guideText(o: { clipVersion: string; clipCredit: string }) {
+/** clip: how far (m) the data may reach outside the clip units before tag_watersheds warns (the grid is ~30 m). */
+export const CLIP_TOLERANCE_M = 30;
+
+/** point / admin-overlap: a unit sharing less than `minRatio` of the data's area, or less than `minM2`, only touches it. */
+export type OverlapThresholds = { minRatio: number; minM2: number };
+export const OVERLAP_DEFAULTS: OverlapThresholds = {
+  minRatio: 0.01,
+  minM2: 100,
+};
+
+export function guideText(o: {
+  clipVersion: string;
+  clipCredit: string;
+  overlap?: OverlapThresholds;
+}) {
+  const overlap = o.overlap ?? OVERLAP_DEFAULTS;
   return `# 流域オープンデータ 登録の手引き
 
 このサーバーは、流域のデータを KUKAN に**非公開の下書き**として登録するための入口です。人が KUKAN の画面で下書きを確かめて公開します。公開と削除はできません。
@@ -46,6 +61,7 @@ export function guideText(o: { clipVersion: string; clipCredit: string }) {
 | キー | 値 | 誰が入れるか |
 | --- | --- | --- |
 | \`watershed_ids\` | 自分と祖先の流域 ID の配列 | サーバー（\`tag_watersheds\`）。直接書かない |
+| \`clip_watershed_ids\` | 切り出しに使った流域 ID の配列（\`clip\` のとき） | サーバー（\`tag_watersheds\` に渡した \`watershed_ids\`） |
 | \`watershed_id_version\` | 流域 ID の版 | サーバー |
 | \`watershed_tagging\` | \`clip\`（流域で切り出した）、\`point\`（点が流域に入る）、\`admin-overlap\`（市町村が流域にかかる）のどれか | あなたが選び、サーバーが記録する |
 | \`clip_geometry\` | 切り出しに使った流域ポリゴンの版（\`clip\` のとき）。今の版は \`${o.clipVersion}\` | あなた |
@@ -68,7 +84,21 @@ export function guideText(o: { clipVersion: string; clipCredit: string }) {
 ### 流域タグ
 
 - \`tag_watersheds\` で付ける。\`watershed_ids\` を自分で書くことはできない
-- 範囲は、アップロードした GeoJSON のリソースか、小さな GeoJSON で渡す。\`clip\` のときは切り出しに使った流域の ID も渡す
+- 範囲は、アップロードした GeoJSON のリソースか、小さな GeoJSON で渡す
+- 呼ぶたびに、その呼び出しの結果で流域タグを**全部置き換える**（足し合わせない）。同じ引数で何度呼んでも結果は同じ。流域を足すときは、全部の流域を渡して呼び直す
+- \`clip\`：切り出しに使った流域の ID を**すべて** \`watershed_ids\` に渡す。タグは「渡した流域とその祖先」で、データの範囲からは計算しない。サーバーは、ID があり版がそろっていること、データがそれらの流域にかかることを確かめる。データの頂点が流域の和集合から ${CLIP_TOLERANCE_M} m より外にはみ出していたり、データがかからない流域が混じっていたりすれば \`warnings\` で知らせる。渡した ID は \`clip_watershed_ids\` に記録される
+- \`point\`・\`admin-overlap\`：データの範囲から計算する。面のデータでは、境界で接しているだけの流域は付けない（データの面積の ${overlap.minRatio * 100}% 未満、または ${overlap.minM2} m² 未満しか重ならない流域。いちばん多く重なる流域は残す。外したものは \`excluded\` で返る）。点と線は面積がないので、触れた流域はすべて付く（境界に沿った線は両側に付く）
+- 階層：\`point\`・\`admin-overlap\` は、データが 1 つの流域に収まる間、階層を深くたどる。点のデータなら、点が入る一番深い小流域まで付くのが正しい。市町村の表など面の単位のデータは、市町村の範囲（面）を渡すか、\`max_level\`（1〜4。1 なら水系だけ）で階層を決める。代表点 1 つを渡して \`max_level\` を省くと、市町村の一部でしかない小流域まで付いてしまう
+- 大きなデータ：サーバーは格子にまとめてから計算する（返り値の \`simplified_m\` が格子の大きさ。0 なら元のまま）。境界の近くの判定がそのぶん粗くなるので、細かく判定したいときは範囲を表す小さな GeoJSON を \`geojson\` で渡す
+
+例：ある川の流域を、4 つの流域の和集合で切り出したとき（第1階層の水系 1 つと、別の水系に含まれる小流域 3 つ）。ID は流域解決の MCP で引いたものを使う
+
+\`\`\`json
+{ "name": "ws-example", "tagging": "clip", "resource_id": "<切り出したデータのリソース>",
+  "watershed_ids": ["<流域ID 1>", "<流域ID 2>", "<流域ID 3>", "<流域ID 4>"] }
+\`\`\`
+
+→ \`watershed_ids\` は 4 つの流域とそれぞれの祖先（流域解決の MCP の \`ancestors\` と同じ。小流域 3 つを含む水系も入る）、\`clip_watershed_ids\` は渡した 4 つ。1 つずつ呼ぶと、最後に呼んだ流域のタグだけが残る
 - \`validate_draft\` が \`ok: true\` になるまで直す。\`warnings\` は公開する人が確かめる点。\`validate_draft\` は形（項目・出典の書き方・処理の記録・上限）を確かめるだけで、ライセンスの判断はしない
 
 ### 重複

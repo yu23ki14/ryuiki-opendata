@@ -21,7 +21,7 @@ pnpm watershed-api verify       # typecheck + test + build + scripts/check-build
 
 ## Layout
 
-- `src/service.ts` — `WatershedService`: `meta`, `get`, `search`, `locate`, `intersect`, `geometry`. Each returns `{ status, body }`; **REST and MCP both call these, so their bodies are identical** (a test compares them). Every body, errors included, carries `id_version`, `id_status`, `source_version`, `credit`, `license` (`envelope`).
+- `src/service.ts` — `WatershedService`: `meta`, `get`, `search`, `locate`, `intersect`, `geometry` (plus `overlaps`, used only by catalog-factory, not on REST/MCP). Each returns `{ status, body }`; **REST and MCP both call these, so their bodies are identical** (a test compares them). Every body, errors included, carries `id_version`, `id_status`, `source_version`, `credit`, `license` (`envelope`).
 - `src/rest.ts` (routing, CORS), `src/mcp.ts` (4 tools + `watershed://{id}` + `info://watershed-id-spec`; stateless transport, a fresh server per request), `src/openapi.ts` (the spec of record; keep it in step with `rest.ts`).
 - `src/watershedIndex.ts` — attribute index from `watershed_ids.csv` (+ `retired_ids.csv`): ancestors, children, search.
 - `src/tiles.ts` — `PMTilesReader`: decodes the `watersheds` layer to lon/lat polygons. Boundary segments lying wholly in the tile buffer (clip edges) are dropped for distances.
@@ -31,7 +31,7 @@ pnpm watershed-api verify       # typecheck + test + build + scripts/check-build
 ## How queries use the tiles
 
 - `locate`: one z12 tile (z12 holds all 4 levels). Each unit is simplified on its own, so near a boundary levels can disagree: the longest parent→child chain wins (`deepestChain`), the list is filled from the index (so it always matches `catalog_tags`), and the disagreement sets `near_boundary`. When the tile edge is closer than the boundary found, the neighbouring tiles are read too (a tile drops boundary lying in its buffer). Outside every polygon → the nearest level-1 unit by boundary distance over 3×3 tiles, zooming out (12 → 10 → 8 → 6) until the hit is within one tile width. `near_boundary` = within 30 m (`NEAR_BOUNDARY_M`); the grid (~30 m) limits precision anyway.
-- `intersect`: the highest zoom (≥ z9 and the level's `LEVEL_MINZOOM`) whose tiles over the input's bbox number ≤ 16; else 413.
+- `intersect`: the highest zoom (≥ z9 and the level's `LEVEL_MINZOOM`) whose tiles over the input's bbox number ≤ 16; else 413. `overlaps` reads the same tiles and measures the area the input's polygons share with each unit (pieces clipped to their tile first, so buffers count once).
 - `geometry`: bbox from the coarsest tiles holding the unit (the level's min zoom, deeper for units too small to survive there), padded by 4× that zoom's tolerance (coarse outlines lie inside the true one), then pieces at the highest zoom with ≤ 32 tiles, each clipped to its tile and unioned. `tolerance_m` says how coarse it is.
 - A tile ID missing from the index → 500 `data_mismatch`: the PMTiles release and `watershed_ids.csv` are of different runs (`watersheds-japan-2026-12-01` still holds tile keys such as `n35e139-002`; `watersheds-japan-v0-2026-12-01` holds the codes). Whenever `watershed_ids.csv` changes, a human publishes a release from `build:distribution` on that merge and bumps `release.json` (tag, bytes, sha256 from `gh release view <tag> --json assets`) in the same PR.
 

@@ -18,6 +18,7 @@ import type { WatershedService } from "@ryuiki/watershed-api/src/service";
 import { asyncBufferFromFile, asyncBufferFromUrl } from "hyparquet";
 import { Factory } from "./factory";
 import { GeometryReader } from "./geometry";
+import { OVERLAP_DEFAULTS } from "./guide";
 import type { KukanConfig } from "./writer";
 
 function make(
@@ -35,15 +36,31 @@ function make(
   return new Factory(watersheds, reader, release, kukan);
 }
 
-/** Read by the entry points only, so tests never pick up a shell's KUKAN. `KUKAN_URL` (e.g. https://kukan.example.jp) and `KUKAN_ORG` (the factory's organization name). */
+/**
+ * Read by the entry points only, so tests never pick up a shell's KUKAN.
+ * `KUKAN_URL` (e.g. https://kukan.example.jp), `KUKAN_ORG` (the factory's
+ * organization name), and `TAG_MIN_OVERLAP_RATIO` / `TAG_MIN_OVERLAP_M2`
+ * (point / admin-overlap thresholds, default OVERLAP_DEFAULTS).
+ */
 export function kukanConfig(
   env: Record<string, string | undefined> = process.env,
 ): KukanConfig | null {
   const baseUrl = env.KUKAN_URL?.replace(/\/+$/, "");
   if (!baseUrl) return null;
+  const num = (v: string | undefined, fallback: number) => {
+    if (v === undefined || v === "") return fallback;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0)
+      throw new Error(`overlap threshold must be a number ≥ 0, got ${v}`);
+    return n;
+  };
   return {
     baseUrl,
     org: env.KUKAN_ORG || "ryuiki-opendata",
+    overlap: {
+      minRatio: num(env.TAG_MIN_OVERLAP_RATIO, OVERLAP_DEFAULTS.minRatio),
+      minM2: num(env.TAG_MIN_OVERLAP_M2, OVERLAP_DEFAULTS.minM2),
+    },
   };
 }
 

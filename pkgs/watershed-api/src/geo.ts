@@ -101,22 +101,22 @@ export function toShapes(input: unknown): Shapes {
       case "Point":
         out.points.push(pos(g.coordinates));
         return;
+      // Loops, not push(...xs): spreading 100k+ parts overflows the call stack.
       case "MultiPoint":
-        out.points.push(...g.coordinates.map(pos));
+        for (const c of g.coordinates) out.points.push(pos(c));
         return;
       case "LineString":
         out.lines.push(g.coordinates.map(pos));
         return;
       case "MultiLineString":
-        out.lines.push(...g.coordinates.map((l) => l.map(pos)));
+        for (const l of g.coordinates) out.lines.push(l.map(pos));
         return;
       case "Polygon":
         out.polygons.push(g.coordinates.map((r) => r.map(pos)));
         return;
       case "MultiPolygon":
-        out.polygons.push(
-          ...g.coordinates.map((p) => p.map((r) => r.map(pos))),
-        );
+        for (const p of g.coordinates)
+          out.polygons.push(p.map((r) => r.map(pos)));
         return;
       case "GeometryCollection":
         g.geometries.forEach(add);
@@ -187,6 +187,37 @@ export function shapesBBox(s: Shapes): BBox {
   return pointsBBox([...s.points, ...s.lines.flat(), ...s.polygons.flat(2)]);
 }
 
+/** Shapes with their boxes, so a query can skip the ones far from a polygon. */
+export type ShapeIndex = {
+  points: Pos[];
+  lines: { line: Pos[]; bbox: BBox }[];
+  polygons: { polygon: Polygon; bbox: BBox }[];
+};
+
+export function indexShapes(s: Shapes): ShapeIndex {
+  return {
+    points: s.points,
+    lines: s.lines.map((line) => ({ line, bbox: pointsBBox(line) })),
+    polygons: s.polygons.map((polygon) => ({
+      polygon,
+      bbox: polygonsBBox([polygon]),
+    })),
+  };
+}
+
+/** The indexed shapes that may touch box `b`. */
+export function shapesNear(ix: ShapeIndex, b: BBox): Shapes {
+  return {
+    points: ix.points.filter(
+      ([x, y]) => b[0] <= x && x <= b[2] && b[1] <= y && y <= b[3],
+    ),
+    lines: ix.lines.filter((l) => bboxesOverlap(l.bbox, b)).map((l) => l.line),
+    polygons: ix.polygons
+      .filter((p) => bboxesOverlap(p.bbox, b))
+      .map((p) => p.polygon),
+  };
+}
+
 /** Whether any of `shapes` touches `polygon`. */
 export function shapesIntersectPolygon(
   shapes: Shapes,
@@ -212,4 +243,44 @@ export function shapesIntersectPolygon(
     if (poly.some(crosses)) return true;
   }
   return false;
+}
+
+/** Closed rectangle ring (lon/lat). */
+export function rectRing(w: number, s: number, e: number, n: number): Ring {
+  return [
+    [w, s],
+    [e, s],
+    [e, n],
+    [w, n],
+    [w, s],
+  ];
+}
+
+/** Area in m² of lon/lat polygons, holes subtracted (equirectangular at each ring's mean latitude; fine for tens of km). */
+export function polygonsAreaM2(polygons: Polygon[]): number {
+  const ringM2 = (ring: Ring) => {
+    if (ring.length < 3) return 0;
+    const lat = ring.reduce((sum, p) => sum + p[1], 0) / ring.length;
+    const { kx, ky } = metresPerDegree(lat);
+    let a = 0;
+    for (const [p, q] of segments([...ring, ring[0]]))
+      a += p[0] * q[1] - q[0] * p[1];
+    return (Math.abs(a) / 2) * kx * ky;
+  };
+  let m2 = 0;
+  for (const [outer, ...holes] of polygons)
+    if (outer) m2 += ringM2(outer) - holes.reduce((s, h) => s + ringM2(h), 0);
+  return m2;
+}
+
+/** Metres from `pt` to the nearest of `polygons`: 0 inside one. */
+export function distanceToPolygonsM(pt: Pos, polygons: Polygon[]): number {
+  if (polygons.some((polygon) => pointInPolygon(pt, polygon))) return 0;
+  let d = Infinity;
+  for (const polygon of polygons) {
+    for (const ring of polygon)
+      for (const [a, b] of segments(ring))
+        d = Math.min(d, segmentDistanceM(pt, a, b));
+  }
+  return d;
 }

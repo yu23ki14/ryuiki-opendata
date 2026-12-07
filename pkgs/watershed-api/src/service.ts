@@ -11,16 +11,21 @@ import {
   type BBox,
   bboxesOverlap,
   GeometryError,
+  indexShapes,
   intersectBBox,
   metresPerDegree,
   type Polygon,
   type Pos,
   pointInPolygon,
+  polygonsAreaM2,
   polygonsBBox,
   type Ring,
+  rectRing,
+  type Shapes,
   segmentDistanceM,
   shapesBBox,
   shapesIntersectPolygon,
+  shapesNear,
   toShapes,
   unionBBox,
 } from "./geo";
@@ -80,6 +85,8 @@ export const SEARCH_DEFAULT_LIMIT = 20;
 export const SEARCH_MAX_LIMIT = 100;
 /** intersect: at most this many tiles at the chosen zoom, and never below MIN_QUERY_ZOOM (else 413). */
 export const INTERSECT_MAX_TILES = 16;
+/** overlaps: at most this many polygon vertices in the input (else 413 too_complex), to stay within a function's time. */
+export const OVERLAPS_MAX_VERTICES = 50_000;
 export const MIN_QUERY_ZOOM = 9;
 /** geometry: at most this many tiles at the chosen zoom. */
 const GEOMETRY_MAX_TILES = 32;
@@ -131,6 +138,7 @@ export class WatershedService {
   /** NFKC names, parallel to index.rows (search). */
   private readonly names: (string | null)[];
   private readonly countsByLevel: Record<string, number> = {};
+  private readonly dissolvedCache = new WeakMap<object, Polygon[]>();
 
   constructor(
     readonly index: WatershedIndex,
@@ -409,26 +417,10 @@ export class WatershedService {
   }
 
   async intersect(geojson: unknown, level: number): Promise<Result> {
-    if (!isLevel(level))
-      return this.error(400, "bad_request", {
-        message: `level は ${LEVELS.join("・")} のどれかです`,
-      });
-    let shapes: ReturnType<typeof toShapes>;
-    try {
-      shapes = toShapes(geojson);
-    } catch (e) {
-      if (e instanceof GeometryError)
-        return this.error(400, "bad_request", { message: e.message });
-      throw e;
-    }
-    const bbox = shapesBBox(shapes);
-    const minZoom = Math.max(LEVEL_MINZOOM[level], MIN_QUERY_ZOOM);
-    const picked = pickZoom(bbox, minZoom, INTERSECT_MAX_TILES);
-    if (!picked)
-      return this.error(413, "too_large", {
-        message: `範囲が広すぎます（z${minZoom} で ${INTERSECT_MAX_TILES} タイルまで）。範囲を分けるか、GeoParquet を直接使ってください`,
-        bbox,
-      });
+    const t = this.intersectTiles(geojson, level);
+    if (!("shapes" in t)) return t;
+    const { shapes, bbox, picked } = t;
+    const ix = indexShapes(shapes);
     const ids = new Set<string>();
     for (const f of await this.features(picked.keys)) {
       if (
@@ -437,7 +429,8 @@ export class WatershedService {
         !bboxesOverlap(f.bbox, bbox)
       )
         continue;
-      if (f.polygons.some((p) => shapesIntersectPolygon(shapes, p)))
+      const near = shapesNear(ix, f.bbox);
+      if (f.polygons.some((p) => shapesIntersectPolygon(near, p)))
         ids.add(f.props.watershed_id);
     }
     const missing = [...ids].filter((id) => !this.index.byId.has(id));
@@ -457,6 +450,129 @@ export class WatershedService {
       })),
       catalog_tags: [...tags].sort(),
     });
+  }
+
+  /**
+   * How much of the input each unit of `level` holds, read from the same
+   * tiles as `intersect`: `overlap_m2` is the area the input's polygons share
+   * with the unit (each tile piece clipped to its tile first, so the tile
+   * buffers are not counted twice) and `data_m2` the area of the input's
+   * polygons. Points and lines have no area: the units they touch are listed
+   * in `touched`. Not on the REST/MCP surface; the factory uses it to drop
+   * units that only share a boundary with the data.
+   */
+  async overlaps(geojson: unknown, level: number): Promise<Result> {
+    const t = this.intersectTiles(geojson, level);
+    if (!("shapes" in t)) return t;
+    const { shapes, bbox, picked } = t;
+    const vertices = shapes.polygons.flat(2).length;
+    if (vertices > OVERLAPS_MAX_VERTICES)
+      return this.error(413, "too_complex", {
+        message: `ポリゴンの頂点が多すぎて面積を測れません（${vertices} 個、${OVERLAPS_MAX_VERTICES} 個まで）`,
+      });
+    // Tiles are read outside the try: their failures stay upstream errors.
+    const tiles = await Promise.all(
+      picked.keys.map(async (k) => ({
+        rect: [rectRing(...tileBBox(k))] as Polygon,
+        features: (await this.tiles.features(k)).filter(
+          (f) => f.props.level === level && bboxesOverlap(f.bbox, bbox),
+        ),
+      })),
+    );
+    const thin = indexShapes({
+      points: shapes.points,
+      lines: shapes.lines,
+      polygons: [],
+    });
+    const hasThin = thin.points.length > 0 || thin.lines.length > 0;
+    const shared = new Map<string, number>();
+    const touched = new Set<string>();
+    let data: Polygon[];
+    try {
+      data = this.dissolved(geojson, shapes.polygons);
+      const pieces = data.map((p) => ({ p, bbox: polygonsBBox([p]) }));
+      for (const { rect, features } of tiles)
+        for (const f of features) {
+          const thinNear = hasThin ? shapesNear(thin, f.bbox) : null;
+          for (const p of f.polygons) {
+            const id = f.props.watershed_id;
+            if (thinNear && shapesIntersectPolygon(thinNear, p))
+              touched.add(id);
+            const near = pieces
+              .filter((d) => bboxesOverlap(d.bbox, f.bbox))
+              .map((d) => d.p);
+            if (!near.length) continue;
+            const m2 = polygonsAreaM2(
+              polygonClipping.intersection(p, rect, near),
+            );
+            if (m2 > 0) shared.set(id, (shared.get(id) ?? 0) + m2);
+          }
+        }
+    } catch (e) {
+      // polygon-clipping throws on degenerate input (self-intersections etc.).
+      return this.error(400, "bad_request", {
+        message: `GeoJSON のポリゴンが不正で、面積を測れません（自己交差など）：${(e as Error).message}`,
+      });
+    }
+    const missing = [...new Set([...shared.keys(), ...touched])].filter(
+      (id) => !this.index.byId.has(id),
+    );
+    if (missing.length) return this.mismatch(missing);
+    return this.ok({
+      level,
+      zoom: picked.zoom,
+      tolerance_m: toleranceM(picked.zoom, (bbox[1] + bbox[3]) / 2),
+      data_m2: polygonsAreaM2(data),
+      overlaps: [...shared]
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([id, overlap_m2]) => ({ id, overlap_m2 })),
+      touched: [...touched].sort(),
+    });
+  }
+
+  /** The input's polygons dissolved into one multipolygon, once per input object (callers ask level by level). */
+  private dissolved(geojson: unknown, polygons: Polygon[]): Polygon[] {
+    const key = geojson && typeof geojson === "object" ? geojson : null;
+    const cached = key ? this.dissolvedCache.get(key) : undefined;
+    if (cached) return cached;
+    const [first, ...rest] = polygons;
+    const union: Polygon[] = first ? polygonClipping.union(first, ...rest) : [];
+    if (key) this.dissolvedCache.set(key, union);
+    return union;
+  }
+
+  /** The input's shapes and the tiles `intersect` reads for them, or the refusal (400 bad level or GeoJSON, 413 too wide). */
+  private intersectTiles(
+    geojson: unknown,
+    level: number,
+  ):
+    | Result
+    | {
+        shapes: Shapes;
+        bbox: BBox;
+        picked: { zoom: number; keys: TileKey[] };
+      } {
+    if (!isLevel(level))
+      return this.error(400, "bad_request", {
+        message: `level は ${LEVELS.join("・")} のどれかです`,
+      });
+    let shapes: Shapes;
+    try {
+      shapes = toShapes(geojson);
+    } catch (e) {
+      if (e instanceof GeometryError)
+        return this.error(400, "bad_request", { message: e.message });
+      throw e;
+    }
+    const bbox = shapesBBox(shapes);
+    const minZoom = Math.max(LEVEL_MINZOOM[level], MIN_QUERY_ZOOM);
+    const picked = pickZoom(bbox, minZoom, INTERSECT_MAX_TILES);
+    if (!picked)
+      return this.error(413, "too_large", {
+        message: `範囲が広すぎます（z${minZoom} で ${INTERSECT_MAX_TILES} タイルまで）。範囲を分けるか、GeoParquet を直接使ってください`,
+        bbox,
+      });
+    return { shapes, bbox, picked };
   }
 
   /** The polygon of one watershed as a GeoJSON Feature, stitched from the tiles. */
@@ -495,16 +611,7 @@ export class WatershedService {
     const pieces = (
       await Promise.all(
         keys.map(async (k) => {
-          const [w, s, e, n] = tileBBox(k);
-          const rect: Polygon = [
-            [
-              [w, s],
-              [e, s],
-              [e, n],
-              [w, n],
-              [w, s],
-            ],
-          ];
+          const rect: Polygon = [rectRing(...tileBBox(k))];
           return (await this.tiles.features(k))
             .filter((f) => f.props.watershed_id === row.id)
             .flatMap((f) =>
@@ -622,7 +729,8 @@ export function simplifyMulti(polygons: Polygon[], tolM: number): Polygon[] {
   return out;
 }
 
-function simplifyRing(ring: Ring, tol: number): Ring {
+/** Douglas–Peucker on one line or ring, tolerance in metres; the ends are kept. */
+export function simplifyRing(ring: Ring, tol: number): Ring {
   if (ring.length <= 4) return ring;
   const keep = new Uint8Array(ring.length);
   keep[0] = keep[ring.length - 1] = 1;

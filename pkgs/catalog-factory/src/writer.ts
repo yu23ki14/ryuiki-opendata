@@ -9,12 +9,29 @@
  */
 
 import {
+  distanceToPolygonsM,
+  GeometryError,
+  type Polygon,
+  type Pos,
+  shapesIntersectPolygon,
+  toShapes,
+} from "@ryuiki/watershed-api/src/geo";
+import {
   ID_VERSION,
   LEVELS,
   type Result,
 } from "@ryuiki/watershed-api/src/service";
+import type { WatershedRow } from "@ryuiki/watershed-api/src/watershedIndex";
+import type { MultiPolygon } from "geojson";
 import { type Factory, SERVER_NAME, SERVER_VERSION } from "./factory";
-import { LIMITS, NAME_PATTERN } from "./guide";
+import { type Footprint, footprint } from "./footprint";
+import {
+  CLIP_TOLERANCE_M,
+  LIMITS,
+  NAME_PATTERN,
+  OVERLAP_DEFAULTS,
+  type OverlapThresholds,
+} from "./guide";
 import {
   type Extras,
   type Fetch,
@@ -22,6 +39,7 @@ import {
   KukanError,
   type KukanPackage,
   type KukanResource,
+  ResourceUnreadable,
 } from "./kukan";
 import {
   AGENT_EXTRAS,
@@ -41,10 +59,36 @@ export type KukanConfig = {
   org: string;
   /** Tests replace KUKAN with an in-memory fake. */
   fetch?: Fetch;
+  /** point / admin-overlap: units sharing less than this are not tagged (default OVERLAP_DEFAULTS). */
+  overlap?: OverlapThresholds;
+  /** point / admin-overlap: no level starts after this (default TAG_TIME_BUDGET_MS; tests shorten it). */
+  tagTimeBudgetMs?: number;
 };
 
 /** Agent-written geometry passed inline to tag_watersheds stays small. */
 export const INLINE_GEOJSON_MAX_BYTES = 200_000;
+
+/** clip: at most this many of the data's vertices are checked against the clip units (evenly spaced). */
+export const CLIP_CHECK_MAX_VERTICES = 5_000;
+
+/** point / admin-overlap: past this, no deeper level is started (the function has 30 s). */
+export const TAG_TIME_BUDGET_MS = 15_000;
+
+type Warning = { field: string; message: string };
+type Hit = { id: string; level: number; ancestors: { id: string }[] };
+
+/** Every vertex of the data: points, line vertices, ring vertices. */
+function vertices(geometry: unknown): Pos[] {
+  const s = toShapes(geometry);
+  return [...s.points, ...s.lines.flat(), ...s.polygons.flat(2)];
+}
+
+/** At most `n` of `xs`, evenly spaced. */
+function sample<T>(xs: T[], n: number): T[] {
+  if (xs.length <= n) return xs;
+  const step = xs.length / n;
+  return Array.from({ length: n }, (_, i) => xs[Math.floor(i * step)]);
+}
 
 /** A tool answer that is not a success: returned as-is. */
 class Refusal extends Error {
@@ -74,6 +118,11 @@ export class Writer {
       return await f();
     } catch (e) {
       if (e instanceof Refusal) return e.result;
+      if (e instanceof ResourceUnreadable)
+        return {
+          status: e.status,
+          body: { error: e.code, message: e.message },
+        };
       if (e instanceof KukanError)
         return {
           status: e.status,
@@ -276,26 +325,55 @@ export class Writer {
     tagging: Tagging;
     resource_id?: string;
     geojson?: Record<string, unknown>;
+    watershed_ids?: string[] | string;
+    /** The former name of watershed_ids (one ID), still accepted. */
     watershed_id?: string;
+    /** point / admin-overlap: tag no deeper than this level. */
+    max_level?: number;
   }): Promise<Result> {
+    const deadline =
+      Date.now() + (this.config.tagTimeBudgetMs ?? TAG_TIME_BUDGET_MS);
     return this.run(async () => {
+      if (
+        input.max_level !== undefined &&
+        !(LEVELS as readonly number[]).includes(input.max_level)
+      )
+        refuse(
+          400,
+          "bad_request",
+          `max_level は ${LEVELS.join("・")} のどれか`,
+        );
+      if (input.tagging === "clip" && input.max_level !== undefined)
+        refuse(
+          400,
+          "bad_request",
+          "max_level は point・admin-overlap のときだけ。clip のタグは渡した流域とその祖先",
+        );
       if (!input.resource_id === !input.geojson)
         refuse(
           400,
           "bad_request",
           "resource_id か geojson のどちらか一方を渡す",
         );
-      if (input.tagging === "clip" && !input.watershed_id)
+      const clipIds = [
+        ...new Set(
+          [input.watershed_ids ?? [], input.watershed_id ?? []]
+            .flat()
+            .map((id) => id.trim())
+            .filter(Boolean),
+        ),
+      ].sort();
+      if (input.tagging === "clip" && clipIds.length === 0)
         refuse(
           400,
           "bad_request",
-          "clip のときは切り出しに使った流域の watershed_id を渡す",
+          "clip のときは切り出しに使った流域の ID をすべて watershed_ids に渡す",
         );
-      if (input.tagging !== "clip" && input.watershed_id)
+      if (input.tagging !== "clip" && clipIds.length)
         refuse(
           400,
           "bad_request",
-          "watershed_id は clip のときだけ。point・admin-overlap はデータの範囲から計算する",
+          "watershed_ids は clip のときだけ。point・admin-overlap はデータの範囲から計算する",
         );
       if (
         input.geojson &&
@@ -316,21 +394,57 @@ export class Writer {
         this.resourceOf(draft, input.resource_id);
         geometry = await this.kukan.resourceJson(input.resource_id);
       }
-      const tags = input.watershed_id
-        ? await this.clipTags(geometry, input.watershed_id)
-        : await this.extentTags(geometry);
+      let fp: Footprint;
+      try {
+        fp = footprint(geometry);
+      } catch (e) {
+        if (e instanceof GeometryError)
+          return refuse(400, "bad_request", `GeoJSON を読めない：${e.message}`);
+        throw e;
+      }
+      const tags =
+        input.tagging === "clip"
+          ? await this.clipTags(fp, clipIds, draft)
+          : await this.extentTags(fp.geojson, {
+              deadline,
+              maxLevel: input.max_level ?? LEVELS[LEVELS.length - 1],
+            });
+      const warnings: Warning[] = [...tags.warnings];
+      if (fp.cellM > CLIP_TOLERANCE_M)
+        warnings.push({
+          field: "geometry",
+          message: `データが大きいので、頂点 ${fp.sourceVertices} 個を約 ${fp.cellM} m の格子にまとめて（頂点 ${fp.vertices} 個）計算した。境界の近くの判定が粗い。範囲を表す小さな GeoJSON（市町村の境界など）を geojson で渡すと細かくなる`,
+        });
+      if (
+        input.tagging === "admin-overlap" &&
+        input.max_level === undefined &&
+        !fp.hasPolygons &&
+        tags.deepest &&
+        (this.factory.watersheds.index.byId.get(tags.deepest)?.level ?? 1) > 1
+      )
+        warnings.push({
+          field: "max_level",
+          message: `admin-overlap に点や線だけを渡したので、それが入る小流域（${tags.deepest}）までタグが付いた。市町村など面の単位のデータなら、その範囲（面）を渡すか、max_level で階層を決める`,
+        });
       await this.putDraft(
         input.name,
-        (d) => ({
-          title: d.title,
-          notes: d.notes,
-          extras: {
-            ...(d.extras ?? {}),
-            watershed_ids: tags.ids,
-            watershed_id_version: ID_VERSION,
-            watershed_tagging: input.tagging,
-          },
-        }),
+        (d) => {
+          // The call's result replaces every tag; no clip list survives a non-clip call.
+          const { clip_watershed_ids: _, ...rest } = d.extras ?? {};
+          return {
+            title: d.title,
+            notes: d.notes,
+            extras: {
+              ...rest,
+              watershed_ids: tags.ids,
+              watershed_id_version: ID_VERSION,
+              watershed_tagging: input.tagging,
+              ...(input.tagging === "clip"
+                ? { clip_watershed_ids: clipIds }
+                : {}),
+            },
+          };
+        },
         ownerOrg,
       );
       return {
@@ -341,55 +455,190 @@ export class Writer {
           deepest: tags.deepest,
           watershed_id_version: ID_VERSION,
           watershed_tagging: input.tagging,
+          ...(input.tagging === "clip"
+            ? { clip_watershed_ids: clipIds }
+            : {
+                excluded: tags.excluded,
+                ...(input.max_level ? { max_level: input.max_level } : {}),
+              }),
+          simplified_m: fp.cellM,
+          warnings,
         },
       };
     });
   }
 
   /** Units hit at `level`, or the intersect's own refusal (400 bad GeoJSON, 413 too wide, 500 mismatch). */
-  private async hits(
-    geometry: unknown,
-    level: number,
-  ): Promise<{ id: string; ancestors: { id: string }[] }[]> {
+  private async hits(geometry: unknown, level: number): Promise<Hit[]> {
     const r = await this.factory.watersheds.intersect(geometry, level);
     if (r.status !== 200) throw new Refusal(r);
-    return r.body.watersheds as { id: string; ancestors: { id: string }[] }[];
+    return r.body.watersheds as Hit[];
   }
 
   /**
-   * clip: the clip unit and its ancestors, once the data is shown to touch
-   * that very unit (at the deepest level whose tiles the extent allows).
+   * clip: the clip units and all their ancestors — from the IDs, never from
+   * where the data lies. The data is only checked: it must touch the clip
+   * units, and vertices farther than CLIP_TOLERANCE_M (plus the tile
+   * outlines' own tolerance) outside them are reported as warnings.
    */
-  private async clipTags(geometry: unknown, watershedId: string) {
+  private async clipTags(fp: Footprint, ids: string[], draft: KukanPackage) {
     const ws = this.factory.watersheds;
-    const unit = ws.index.byId.get(watershedId);
-    if (!unit) throw new Refusal(ws.get(watershedId));
-    const chain = ws.catalogTags(unit); // level 1 first, ending with the unit
-    for (let i = chain.length - 1; i >= 0; i--) {
-      let hit: { id: string }[];
-      try {
-        hit = await this.hits(geometry, i + 1);
-      } catch (e) {
-        if (e instanceof Refusal && e.result.status === 413 && i > 0) continue;
-        throw e;
-      }
-      if (!hit.some((h) => h.id === chain[i]))
-        refuse(
-          400,
-          "outside_watershed",
-          `データが ${chain[i]} にかからない（第${i + 1}階層で ${hit.map((h) => h.id).join("・") || "なし"}）。切り出しに使った流域を確かめる`,
-        );
-      return { ids: chain, deepest: watershedId };
+    const units: WatershedRow[] = [];
+    for (const id of ids) {
+      const unit = ws.index.byId.get(id);
+      if (!unit) throw new Refusal(ws.get(id)); // 404 not_found, 410 retired
+      units.push(unit);
     }
-    return refuse(500, "unreachable", "");
+    // One CSV serves every ID today, so this only bites once several ID
+    // versions are served side by side; it keeps a draft from mixing them.
+    const versions = [
+      ...new Set(units.map((u) => `${u.source_version} ${u.generated_at}`)),
+    ];
+    if (versions.length > 1)
+      refuse(
+        400,
+        "version_mismatch",
+        `watershed_ids の版がそろっていない（${versions.join("、")}）。同じ版の流域で切り出す`,
+      );
+    const warnings: Warning[] = [];
+    const clipGeometry = draft.extras?.clip_geometry;
+    if (clipGeometry && clipGeometry !== this.factory.clipVersion)
+      warnings.push({
+        field: "extras.clip_geometry",
+        message: `clip_geometry が ${String(clipGeometry)} で、いまの流域ポリゴン（${this.factory.clipVersion}）と版が違う。いまの版で切り出し直す`,
+      });
+
+    const outlines = await Promise.all(
+      ids.map(async (id) => {
+        const r = await ws.geometry(id);
+        if (r.status !== 200) throw new Refusal(r);
+        return {
+          id,
+          polygons: (r.body.geometry as MultiPolygon).coordinates as Polygon[],
+          toleranceM: (r.body.properties as { tolerance_m: number })
+            .tolerance_m,
+        };
+      }),
+    );
+    const outline = outlines.flatMap((o) => o.polygons);
+    const toleranceM = Math.max(...outlines.map((o) => o.toleranceM));
+    const shapes = toShapes(fp.geojson);
+    const untouched = outlines
+      .filter((o) => !o.polygons.some((p) => shapesIntersectPolygon(shapes, p)))
+      .map((o) => o.id);
+    if (untouched.length === ids.length)
+      refuse(
+        400,
+        "outside_watershed",
+        `データが ${ids.join("・")} にかからない。切り出しに使った流域を確かめる`,
+      );
+    if (untouched.length)
+      warnings.push({
+        field: "watershed_ids",
+        message: `データが ${untouched.join("・")} にかからない。切り出しに使っていない流域なら watershed_ids から外す（タグはその流域と祖先にも付く）`,
+      });
+    const allowedM = CLIP_TOLERANCE_M + toleranceM + fp.cellM;
+    const checked = sample(vertices(fp.geojson), CLIP_CHECK_MAX_VERTICES);
+    const outside = checked
+      .map((v) => distanceToPolygonsM(v, outline))
+      .filter((d) => d > allowedM);
+    if (outside.length)
+      warnings.push({
+        field: "watershed_ids",
+        message: `データの頂点が ${ids.join("・")} の和集合からはみ出している（調べた ${checked.length} 頂点のうち ${outside.length} 個が ${allowedM} m より外、最大 ${Math.round(Math.max(...outside))} m）。切り出しに使った流域をすべて watershed_ids に渡したか、切り出しを確かめる`,
+      });
+
+    const rows = [
+      ...new Map(
+        units
+          .flatMap((u) => ws.catalogTags(u))
+          .map((id) => [id, ws.index.byId.get(id) as WatershedRow]),
+      ).values(),
+    ].sort((a, b) => a.level - b.level || (a.id < b.id ? -1 : 1));
+    return {
+      ids: rows.map((r) => r.id),
+      deepest: ids.length === 1 ? ids[0] : null,
+      warnings,
+      excluded: [],
+    };
   }
 
-  /** point / admin-overlap: level by level while exactly one unit is hit; several systems → all of them. */
-  private async extentTags(geometry: unknown) {
+  /**
+   * Hits at `level` that hold enough of the data: a unit sharing less than
+   * `minRatio` of the data's area, or less than `minM2`, only touches it at
+   * the boundary and is dropped. Units that points or lines of the data touch
+   * are always kept (they have no area), and so is the unit sharing the most
+   * (data smaller than `minM2` still lies somewhere). Data too complex to
+   * measure keeps every hit (`measured: false`).
+   */
+  private async substantial(geometry: unknown, level: number, hits: Hit[]) {
+    const r = await this.factory.watersheds.overlaps(geometry, level);
+    if (r.status === 413 && r.body.error === "too_complex")
+      return { keep: hits, excluded: [], measured: false };
+    if (r.status !== 200) throw new Refusal(r);
+    const body = r.body as {
+      data_m2: number;
+      overlaps: { id: string; overlap_m2: number }[];
+      touched: string[];
+    };
+    const { minRatio, minM2 } = this.config.overlap ?? OVERLAP_DEFAULTS;
+    const m2 = new Map(body.overlaps.map((o) => [o.id, o.overlap_m2]));
+    const keep: Hit[] = [];
+    const excluded: {
+      id: string;
+      level: number;
+      overlap_m2: number;
+      overlap_ratio: number;
+    }[] = [];
+    const most = hits.reduce<Hit | null>(
+      (best, h) =>
+        (m2.get(h.id) ?? 0) > (best ? (m2.get(best.id) ?? 0) : 0) ? h : best,
+      null,
+    );
+    for (const h of hits) {
+      const shared = m2.get(h.id) ?? 0;
+      const ratio = body.data_m2 > 0 ? shared / body.data_m2 : 0;
+      if (
+        h === most ||
+        body.touched.includes(h.id) ||
+        (shared >= minM2 && ratio >= minRatio)
+      )
+        keep.push(h);
+      else
+        excluded.push({
+          id: h.id,
+          level,
+          overlap_m2: Math.round(shared),
+          overlap_ratio: Number(ratio.toFixed(4)),
+        });
+    }
+    return { keep, excluded, measured: true };
+  }
+
+  /**
+   * point / admin-overlap: level by level while exactly one unit holds the
+   * data; several systems → all of them. Units that only touch the data at
+   * the boundary are not counted (see `substantial`).
+   */
+  private async extentTags(
+    geometry: unknown,
+    o: { deadline: number; maxLevel: number },
+  ) {
     let ids: string[] = [];
     let deepest: string | null = null;
+    const excluded: Awaited<ReturnType<Writer["substantial"]>>["excluded"] = [];
+    const warnings: Warning[] = [];
     for (const level of LEVELS) {
-      let hits: Awaited<ReturnType<Writer["hits"]>>;
+      if (level > o.maxLevel) break;
+      // Out of time: refuse rather than write tags that depend on the clock
+      // (the same call must give the same tags).
+      if (Date.now() > o.deadline)
+        refuse(
+          504,
+          "timeout",
+          `時間内に第${level}階層まで調べられなかった。タグは書いていない。範囲を表す小さな GeoJSON を geojson で渡すか、max_level を小さくする`,
+        );
+      let hits: Hit[];
       try {
         hits = await this.hits(geometry, level);
       } catch (e) {
@@ -397,9 +646,21 @@ export class Writer {
         if (e instanceof Refusal && e.result.status === 413 && level > 1) break;
         throw e;
       }
-      const inside = hits.filter(
-        (h) => deepest === null || h.ancestors.some((a) => a.id === deepest),
+      const s = await this.substantial(
+        geometry,
+        level,
+        hits.filter(
+          (h) => deepest === null || h.ancestors.some((a) => a.id === deepest),
+        ),
       );
+      excluded.push(...s.excluded);
+      if (!s.measured && warnings.length === 0)
+        warnings.push({
+          field: "watershed_ids",
+          message:
+            "データのポリゴンが細かすぎて重なりの面積を測れず、境界で接しているだけの流域を外せなかった。範囲を表す小さな GeoJSON（geojson）で呼び直す",
+        });
+      const inside = s.keep;
       if (level === 1 && inside.length > 1) {
         ids = inside.map((h) => h.id).sort();
         break;
@@ -414,7 +675,7 @@ export class Writer {
         "no_watershed",
         "データがどの流域にもかからない（海の上など）",
       );
-    return { ids, deepest };
+    return { ids, deepest, excluded, warnings };
   }
 
   validateDraft(input: { name: string }): Promise<Result> {
