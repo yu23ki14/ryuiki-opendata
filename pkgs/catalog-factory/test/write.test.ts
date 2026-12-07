@@ -8,6 +8,7 @@ import { Factory } from "../src/factory";
 import { GeometryReader } from "../src/geometry";
 import { OVERLAP_DEFAULTS } from "../src/guide";
 import { handle } from "../src/http";
+import { KukanClient } from "../src/kukan";
 import { kukanConfig } from "../src/load";
 import { DEFAULT_LICENSE_ID } from "../src/rules";
 import { BASE, FakeKukan, ORG } from "./fakeKukan";
@@ -431,6 +432,143 @@ describe("registering a draft", () => {
     ]);
   });
 
+  it("a large uploaded GeoJSON is tagged, through /download when KUKAN's /json preview fails", async () => {
+    const call = await connect(ALICE);
+    await call("create_or_update_draft", draftInput("ws-large"));
+    // 1,600 small polygons with fine edges (~130,000 vertices, ~4 MB) in 830307-5, west of 830307-52.
+    const features = [];
+    const d = 0.0004;
+    for (let i = 0; i < 40; i++)
+      for (let j = 0; j < 40; j++) {
+        const w = 139.152 + i * d;
+        const s = 35.585 + j * d;
+        const ring: number[][] = [];
+        for (let k = 0; k < 20; k++) ring.push([w + (d * k) / 20, s]);
+        for (let k = 0; k < 20; k++) ring.push([w + d, s + (d * k) / 20]);
+        for (let k = 0; k < 20; k++) ring.push([w + d - (d * k) / 20, s + d]);
+        for (let k = 0; k < 20; k++) ring.push([w, s + d - (d * k) / 20]);
+        ring.push(ring[0]);
+        features.push({
+          type: "Feature",
+          properties: { code: `${i}-${j}` },
+          geometry: { type: "Polygon", coordinates: [ring] },
+        });
+      }
+    const id = await upload(
+      call,
+      "ws-large",
+      "data",
+      "large.geojson",
+      JSON.stringify({ type: "FeatureCollection", features }),
+    );
+    kukan.jsonFailure = 502;
+    const r = await call("tag_watersheds", {
+      name: "ws-large",
+      tagging: "admin-overlap",
+      resource_id: id,
+    });
+    expect(r.isError, JSON.stringify(r.body)).toBe(false);
+    expect(r.body.watershed_ids).toEqual(["830307", "830307-5"]);
+    expect(r.body.simplified_m).toBeGreaterThan(0);
+    expect(
+      kukan.calls.some((c) => c.path.endsWith(`/resources/${id}/download`)),
+    ).toBe(true);
+    // KUKAN's preview limit (413) also falls back.
+    kukan.jsonFailure = 413;
+    const over = await call("tag_watersheds", {
+      name: "ws-large",
+      tagging: "admin-overlap",
+      resource_id: id,
+    });
+    expect(over.body.watershed_ids).toEqual(["830307", "830307-5"]);
+    // An external-URL resource: the redirect is not followed.
+    kukan.downloadRedirect = "https://elsewhere.test/data.geojson";
+    const external = await call("tag_watersheds", {
+      name: "ws-large",
+      tagging: "admin-overlap",
+      resource_id: id,
+    });
+    expect(external.body.error).toBe("external_resource");
+    expect(kukan.calls.some((c) => c.path.includes("elsewhere"))).toBe(false);
+    kukan.downloadRedirect = undefined;
+    // Other KUKAN errors are not retried.
+    kukan.jsonFailure = 403;
+    const denied = await call("tag_watersheds", {
+      name: "ws-large",
+      tagging: "admin-overlap",
+      resource_id: id,
+    });
+    expect(denied.body.kukan_status).toBe(403);
+  });
+
+  it("a resource that is not JSON, or projected coordinates, is a 400; out of time is a 504 that writes nothing", async () => {
+    const call = await connect(ALICE);
+    await call("create_or_update_draft", draftInput("ws-bad"));
+    const csv = await upload(call, "ws-bad", "data", "x.geojson", "a,b\n1,2\n");
+    kukan.jsonFailure = 502;
+    const notJson = await call("tag_watersheds", {
+      name: "ws-bad",
+      tagging: "point",
+      resource_id: csv,
+    });
+    expect(notJson.body.error).toBe("bad_request");
+    const projected = await call("tag_watersheds", {
+      name: "ws-bad",
+      tagging: "point",
+      geojson: { type: "Point", coordinates: [-12345.6, 45678.9] },
+    });
+    expect(projected.body.error).toBe("bad_request");
+    expect(String(projected.body.message)).toContain("WGS84");
+
+    factory = new Factory(
+      fixtureService(),
+      new GeometryReader(() => asyncBufferFromFile(FIXTURE_PARQUET)),
+      releaseInfo("watersheds.parquet"),
+      { baseUrl: BASE, org: ORG.name, fetch: kukan.fetch, tagTimeBudgetMs: -1 },
+    );
+    const late = await connect(ALICE);
+    const r = await late("tag_watersheds", {
+      name: "ws-bad",
+      tagging: "point",
+      geojson: DAMS,
+    });
+    expect(r.body.error).toBe("timeout");
+    const pkg = kukan.packages.find((p) => p.name === "ws-bad");
+    expect(pkg?.extras?.watershed_ids).toBeUndefined();
+  });
+
+  it("point / admin-overlap: max_level caps how deep the tags go", async () => {
+    const call = await connect(ALICE);
+    await call("create_or_update_draft", draftInput("ws-level"));
+    const tag = (args: Record<string, unknown>) =>
+      call("tag_watersheds", { name: "ws-level", geojson: DAMS, ...args });
+    // A municipality's table tagged by one point: deepest unit, with a warning.
+    const deep = await tag({ tagging: "admin-overlap" });
+    expect(deep.body.watershed_ids).toEqual([
+      "830307",
+      "830307-5",
+      "830307-52",
+    ]);
+    expect(deep.body.warnings).toEqual([
+      expect.objectContaining({ field: "max_level" }),
+    ]);
+    const one = await tag({ tagging: "admin-overlap", max_level: 1 });
+    expect(one.body.watershed_ids).toEqual(["830307"]);
+    expect(one.body.max_level).toBe(1);
+    expect(one.body.warnings).toEqual([]);
+    const two = await tag({ tagging: "point", max_level: 2 });
+    expect(two.body.watershed_ids).toEqual(["830307", "830307-5"]);
+    // Point data tagged as point: no warning, deepest is right.
+    expect((await tag({ tagging: "point" })).body.warnings).toEqual([]);
+    const clip = await tag({
+      tagging: "clip",
+      watershed_ids: ["830307-5"],
+      max_level: 1,
+    });
+    expect(clip.body.error).toBe("bad_request");
+    expect((await tag({ tagging: "point", max_level: 5 })).isError).toBe(true);
+  });
+
   it("admin-overlap: the thresholds come from the config", async () => {
     // With no minimum, the sliver counts and two level-2 units stop at level 1.
     factory = new Factory(
@@ -682,6 +820,39 @@ describe("refusals", () => {
     const r = await call("create_or_update_draft", draftInput("ws-anon"));
     expect(r.body.error).toBe("no_token");
     expect(kukan.calls).toEqual([]);
+  });
+});
+
+describe("KukanClient.resourceJson", () => {
+  it("stops reading past the size limit, and gives up after the timeout", async () => {
+    const big = new KukanClient(
+      BASE,
+      "t",
+      async () =>
+        new Response(JSON.stringify({ type: "Point", coordinates: [139, 35] })),
+    );
+    await expect(big.resourceJson("r", { maxBytes: 10 })).rejects.toMatchObject(
+      {
+        status: 413,
+        code: "too_large",
+      },
+    );
+    const slow = new KukanClient(
+      BASE,
+      "t",
+      (_url, init) =>
+        new Promise((_, reject) =>
+          init?.signal?.addEventListener("abort", () =>
+            reject(init.signal?.reason),
+          ),
+        ),
+    );
+    await expect(
+      slow.resourceJson("r", { timeoutMs: 20 }),
+    ).rejects.toMatchObject({
+      status: 504,
+      code: "timeout",
+    });
   });
 });
 

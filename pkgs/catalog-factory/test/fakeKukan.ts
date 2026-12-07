@@ -26,6 +26,10 @@ export class FakeKukan {
   beforeRequest?: (method: string, path: string) => void;
   /** Objects PUT to presigned URLs, by resource id. */
   readonly storage = new Map<string, string>();
+  /** When set, `GET /resources/{id}/json` answers with this status (e.g. 502, 413). */
+  jsonFailure?: number;
+  /** When set, `GET /resources/{id}/download` redirects there (an external-URL resource). */
+  downloadRedirect?: string;
   private seq = 0;
 
   constructor(readonly users: Record<string, User>) {}
@@ -192,7 +196,21 @@ export class FakeKukan {
       }
       if (method === "GET" && sub === "/json") {
         if (r.body === undefined) return problem(404, "NOT_FOUND");
+        // KUKAN's preview has a size limit, and a proxy in front may give up.
+        if (this.jsonFailure) return problem(this.jsonFailure, "Bad Gateway");
         return json(200, JSON.parse(r.body));
+      }
+      if (method === "GET" && sub === "/download") {
+        // An external-URL resource: KUKAN redirects to it.
+        if (this.downloadRedirect)
+          return new Response(null, {
+            status: 302,
+            headers: { location: this.downloadRedirect },
+          });
+        if (r.body === undefined) return problem(404, "NOT_FOUND");
+        return new Response(r.body, {
+          headers: { "content-type": "application/geo+json" },
+        });
       }
     }
     if (method === "GET" && orgM) {

@@ -11,6 +11,7 @@ import {
   type BBox,
   bboxesOverlap,
   GeometryError,
+  indexShapes,
   intersectBBox,
   metresPerDegree,
   type Polygon,
@@ -24,6 +25,7 @@ import {
   segmentDistanceM,
   shapesBBox,
   shapesIntersectPolygon,
+  shapesNear,
   toShapes,
   unionBBox,
 } from "./geo";
@@ -418,6 +420,7 @@ export class WatershedService {
     const t = this.intersectTiles(geojson, level);
     if (!("shapes" in t)) return t;
     const { shapes, bbox, picked } = t;
+    const ix = indexShapes(shapes);
     const ids = new Set<string>();
     for (const f of await this.features(picked.keys)) {
       if (
@@ -426,7 +429,8 @@ export class WatershedService {
         !bboxesOverlap(f.bbox, bbox)
       )
         continue;
-      if (f.polygons.some((p) => shapesIntersectPolygon(shapes, p)))
+      const near = shapesNear(ix, f.bbox);
+      if (f.polygons.some((p) => shapesIntersectPolygon(near, p)))
         ids.add(f.props.watershed_id);
     }
     const missing = [...ids].filter((id) => !this.index.byId.has(id));
@@ -475,11 +479,11 @@ export class WatershedService {
         ),
       })),
     );
-    const thin: Shapes = {
+    const thin = indexShapes({
       points: shapes.points,
       lines: shapes.lines,
       polygons: [],
-    };
+    });
     const hasThin = thin.points.length > 0 || thin.lines.length > 0;
     const shared = new Map<string, number>();
     const touched = new Set<string>();
@@ -488,10 +492,12 @@ export class WatershedService {
       data = this.dissolved(geojson, shapes.polygons);
       const pieces = data.map((p) => ({ p, bbox: polygonsBBox([p]) }));
       for (const { rect, features } of tiles)
-        for (const f of features)
+        for (const f of features) {
+          const thinNear = hasThin ? shapesNear(thin, f.bbox) : null;
           for (const p of f.polygons) {
             const id = f.props.watershed_id;
-            if (hasThin && shapesIntersectPolygon(thin, p)) touched.add(id);
+            if (thinNear && shapesIntersectPolygon(thinNear, p))
+              touched.add(id);
             const near = pieces
               .filter((d) => bboxesOverlap(d.bbox, f.bbox))
               .map((d) => d.p);
@@ -501,6 +507,7 @@ export class WatershedService {
             );
             if (m2 > 0) shared.set(id, (shared.get(id) ?? 0) + m2);
           }
+        }
     } catch (e) {
       // polygon-clipping throws on degenerate input (self-intersections etc.).
       return this.error(400, "bad_request", {
@@ -722,7 +729,8 @@ export function simplifyMulti(polygons: Polygon[], tolM: number): Polygon[] {
   return out;
 }
 
-function simplifyRing(ring: Ring, tol: number): Ring {
+/** Douglas–Peucker on one line or ring, tolerance in metres; the ends are kept. */
+export function simplifyRing(ring: Ring, tol: number): Ring {
   if (ring.length <= 4) return ring;
   const keep = new Uint8Array(ring.length);
   keep[0] = keep[ring.length - 1] = 1;

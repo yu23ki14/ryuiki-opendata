@@ -101,22 +101,22 @@ export function toShapes(input: unknown): Shapes {
       case "Point":
         out.points.push(pos(g.coordinates));
         return;
+      // Loops, not push(...xs): spreading 100k+ parts overflows the call stack.
       case "MultiPoint":
-        out.points.push(...g.coordinates.map(pos));
+        for (const c of g.coordinates) out.points.push(pos(c));
         return;
       case "LineString":
         out.lines.push(g.coordinates.map(pos));
         return;
       case "MultiLineString":
-        out.lines.push(...g.coordinates.map((l) => l.map(pos)));
+        for (const l of g.coordinates) out.lines.push(l.map(pos));
         return;
       case "Polygon":
         out.polygons.push(g.coordinates.map((r) => r.map(pos)));
         return;
       case "MultiPolygon":
-        out.polygons.push(
-          ...g.coordinates.map((p) => p.map((r) => r.map(pos))),
-        );
+        for (const p of g.coordinates)
+          out.polygons.push(p.map((r) => r.map(pos)));
         return;
       case "GeometryCollection":
         g.geometries.forEach(add);
@@ -185,6 +185,37 @@ export function bboxesOverlap(a: BBox, b: BBox): boolean {
 
 export function shapesBBox(s: Shapes): BBox {
   return pointsBBox([...s.points, ...s.lines.flat(), ...s.polygons.flat(2)]);
+}
+
+/** Shapes with their boxes, so a query can skip the ones far from a polygon. */
+export type ShapeIndex = {
+  points: Pos[];
+  lines: { line: Pos[]; bbox: BBox }[];
+  polygons: { polygon: Polygon; bbox: BBox }[];
+};
+
+export function indexShapes(s: Shapes): ShapeIndex {
+  return {
+    points: s.points,
+    lines: s.lines.map((line) => ({ line, bbox: pointsBBox(line) })),
+    polygons: s.polygons.map((polygon) => ({
+      polygon,
+      bbox: polygonsBBox([polygon]),
+    })),
+  };
+}
+
+/** The indexed shapes that may touch box `b`. */
+export function shapesNear(ix: ShapeIndex, b: BBox): Shapes {
+  return {
+    points: ix.points.filter(
+      ([x, y]) => b[0] <= x && x <= b[2] && b[1] <= y && y <= b[3],
+    ),
+    lines: ix.lines.filter((l) => bboxesOverlap(l.bbox, b)).map((l) => l.line),
+    polygons: ix.polygons
+      .filter((p) => bboxesOverlap(p.bbox, b))
+      .map((p) => p.polygon),
+  };
 }
 
 /** Whether any of `shapes` touches `polygon`. */
