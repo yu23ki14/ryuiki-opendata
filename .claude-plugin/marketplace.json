@@ -7,8 +7,13 @@
   },
   "plugins": [
     {
-      "name": "datafactory",
-      "source": "./agent-plugins/datafactory",
+      "name": "ryuiki-data-catalog",
+      "source": "./agent-plugins/ryuiki-data-catalog",
+      "description": "流域のデータを探して読む：流域 ID の解決と、KUKAN の読み取り MCP（MCP + スキル）。トークン不要。流域 ID は v0（デモ）"
+    },
+    {
+      "name": "ryuiki-data-factory",
+      "source": "./agent-plugins/ryuiki-data-factory",
       "description": "流域 ID の解決と、KUKAN への非公開の下書きの登録（MCP + スキル）。流域 ID は v0（デモ）"
     }
   ]

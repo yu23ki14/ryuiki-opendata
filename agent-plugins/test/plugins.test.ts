@@ -40,6 +40,29 @@ const SERVER_SOURCES: Record<string, string> = {
   "ryuiki-watershed": "pkgs/watershed-api/src/mcp.ts",
   "ryuiki-factory": "pkgs/catalog-factory/src/mcp.ts",
 };
+/**
+ * Servers that live outside this repository, with the tools they register.
+ * kukan: KUKAN's read-only MCP (`POST /api/mcp`, packages/api/src/mcp in
+ * https://github.com/kukan-project/kukan; its MCP_SERVER_VERSION 1.0.0).
+ * Refresh from `tools/list` when KUKAN's MCP version moves.
+ */
+const EXTERNAL_TOOLS: Record<string, string[]> = {
+  kukan: [
+    "search_datasets",
+    "get_dataset",
+    "get_resource",
+    "get_resource_schema",
+    "list_organizations",
+    "list_groups",
+    "list_tags",
+    "query_resource",
+    "get_document_outline",
+    "get_document_section",
+    "search_passages",
+  ],
+};
+/** Where each server is served: ours at /mcp, KUKAN at /api/mcp. */
+const MCP_PATH: Record<string, RegExp> = { kukan: /^\/api\/mcp\/?$/ };
 function toolNames(src: string): string[] {
   const text = readFileSync(join(REPO, src), "utf8");
   return [...text.matchAll(/registerTool\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
@@ -129,11 +152,13 @@ describe.each(PLUGINS)("plugin %s", (name) => {
       expect(
         Object.keys(s.headers ?? {}).map((h) => h.toLowerCase()),
       ).not.toContain("authorization");
-    for (const s of [
-      ...Object.values(servers),
-      ...Object.values(claudeServers),
+    for (const [k, s] of [
+      ...Object.entries(servers),
+      ...Object.entries(claudeServers),
     ]) {
-      expect(new URL(s.url).pathname, s.url).toMatch(/^\/mcp\/?$/);
+      expect(new URL(s.url).pathname, s.url).toMatch(
+        MCP_PATH[k] ?? /^\/mcp\/?$/,
+      );
       for (const [h, v] of Object.entries(s.headers ?? {}))
         expect(v.replace(/\$\{user_config\.[A-Za-z0-9_]+\}/g, ""), h).toMatch(
           /^(Bearer\s*)?$/,
@@ -143,12 +168,26 @@ describe.each(PLUGINS)("plugin %s", (name) => {
       expect(readFileSync(f, "utf8"), relative(REPO, f)).not.toMatch(SECRETISH);
   });
 
+  it("URLs in skills point only at hosts the plugin's servers use", () => {
+    // A deploy move changes the manifests; this catches a skill left behind.
+    const hosts = new Set(
+      Object.values(servers).map((s) => new URL(s.url).host),
+    );
+    const skillsDir = join(dir, "skills");
+    for (const s of readdirSync(skillsDir)) {
+      const text = readFileSync(join(skillsDir, s, "SKILL.md"), "utf8");
+      for (const [url] of text.matchAll(/https?:\/\/[^\s`)<>]+/g))
+        expect(hosts.has(new URL(url).host), `${s}: ${url}`).toBe(true);
+    }
+  });
+
   it("skills are discoverable and name only tools the servers really have", () => {
     const skillsDir = join(dir, "skills");
     const skills = readdirSync(skillsDir);
     expect(skills.length).toBeGreaterThan(0);
     const known = new Set(
       Object.keys(servers).flatMap((k) => {
+        if (EXTERNAL_TOOLS[k]) return EXTERNAL_TOOLS[k];
         expect(
           SERVER_SOURCES[k],
           `no source registered for server ${k}`,

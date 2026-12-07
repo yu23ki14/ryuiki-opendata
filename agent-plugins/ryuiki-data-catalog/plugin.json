@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "ryuiki-data-catalog",
+  "version": "0.1.0",
+  "description": "流域オープンデータカタログを読む。流域 ID の解決（watershed-api）と、KUKAN の読み取りの MCP（データセットの検索・閲覧・表への問い合わせ）、流域でデータを探すスキル。トークン不要。流域 ID は v0（デモ）",
+  "author": {
+    "name": "Code for Japan 流域オープンデータ",
+    "url": "https://github.com/yu23ki14/ryuiki-opendata"
+  },
+  "homepage": "https://github.com/yu23ki14/ryuiki-opendata/tree/main/agent-plugins/ryuiki-data-catalog",
+  "repository": "https://github.com/yu23ki14/ryuiki-opendata",
+  "license": "MPL-2.0",
+  "keywords": ["watershed", "open-data", "kukan", "mcp", "catalog", "流域"]
+}

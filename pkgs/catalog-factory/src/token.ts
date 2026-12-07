@@ -13,7 +13,7 @@ export const TOKEN_PATH = /^\/mcp\/([^/]+)\/?$/;
 
 /**
  * A plugin's header template whose value the user left empty arrives as
- * `Bearer` or `Bearer ${user_config.kukan_token}` (agent-plugins/datafactory).
+ * `Bearer` or `Bearer ${user_config.kukan_token}` (agent-plugins/ryuiki-data-factory).
  * Both mean "no token", so the read-only tools keep working.
  */
 const UNSET_PLACEHOLDER = /^\$\{[^}]*\}$/;
