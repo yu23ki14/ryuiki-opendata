@@ -21,6 +21,7 @@ export const SERVER_EXTRAS = [
   "watershed_ids",
   "watershed_id_version",
   "watershed_tagging",
+  "clip_watershed_ids",
   "factory",
 ] as const;
 
@@ -109,6 +110,12 @@ export function validatePackage(
       `watershed_tagging は ${TAGGINGS.join("・")} のどれか`,
     );
   if (tagging === "clip") {
+    const clipIds = extras.clip_watershed_ids;
+    if (!Array.isArray(clipIds) || clipIds.length === 0)
+      err(
+        "extras.clip_watershed_ids",
+        "clip なのに切り出しに使った流域（clip_watershed_ids）が無い。切り出しに使った流域をすべて watershed_ids に渡して tag_watersheds を呼び直す",
+      );
     if (str("clip_geometry") !== o.clipVersion)
       err(
         "extras.clip_geometry",

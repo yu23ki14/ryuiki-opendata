@@ -12,7 +12,7 @@ import { toolResult } from "@ryuiki/watershed-api/src/mcp";
 import { NOTES, type Result } from "@ryuiki/watershed-api/src/service";
 import { z } from "zod";
 import { type Factory, SERVER_NAME, SERVER_VERSION } from "./factory";
-import { GUIDE_URI } from "./guide";
+import { CLIP_TOLERANCE_M, GUIDE_URI } from "./guide";
 import { ROLES, TAGGINGS } from "./rules";
 import { kukanTokenFromRequest } from "./token";
 import { Writer } from "./writer";
@@ -205,7 +205,10 @@ function registerWriteTools(server: McpServer, ctx: RequestContext) {
     "tag_watersheds",
     {
       title: "流域タグを付ける",
-      description: `データの範囲から流域タグ（watershed_ids：自分と祖先、watershed_id_version、watershed_tagging）を計算して下書きに書く。範囲は、アップロード済みの GeoJSON リソース（resource_id、サーバーが KUKAN から読む）か、小さな GeoJSON（geojson）で渡す。clip のときは切り出しに使った流域の watershed_id も渡す。\n${NOTES.ids}`,
+      description: `流域タグ（watershed_ids：流域と祖先、watershed_id_version、watershed_tagging）を下書きに書く。呼ぶたびに、渡したものから求めたタグで全部置き換える（前の呼び出しのタグに足したり一部だけ書き換えたりしない。同じ引数なら何度呼んでも同じ結果）。範囲は、アップロード済みの GeoJSON リソース（resource_id、サーバーが KUKAN から読む）か、小さな GeoJSON（geojson）で渡す。
+- clip：切り出しに使った流域の ID をすべて watershed_ids に渡す（複数の流域の和集合で切り出したなら全部）。タグは渡した流域とその祖先の和集合で、データの範囲からは計算しない。範囲は確かめるだけで、流域の和集合から ${CLIP_TOLERANCE_M} m より外にはみ出すと warnings で知らせる。渡した ID は extras の clip_watershed_ids に残る。
+- point・admin-overlap：範囲から計算する。境界で接しているだけの流域（重なりがデータの面積のわずかな割合しかないもの）は付けず、excluded で返す。
+${NOTES.ids}`,
       inputSchema: {
         name: NAME,
         tagging: z
@@ -221,10 +224,16 @@ function registerWriteTools(server: McpServer, ctx: RequestContext) {
           .record(z.string(), z.unknown())
           .optional()
           .describe("範囲を表す小さな GeoJSON（200 KB まで）"),
+        watershed_ids: z
+          .union([z.array(z.string().min(1)).min(1), z.string().min(1)])
+          .optional()
+          .describe(
+            "clip のとき、切り出しに使った流域 ID の配列（すべて。1 つなら文字列でもよい）",
+          ),
         watershed_id: z
           .string()
           .optional()
-          .describe("clip のとき、切り出しに使った流域 ID"),
+          .describe("旧名。watershed_ids を使う"),
       },
       annotations: writes,
     },

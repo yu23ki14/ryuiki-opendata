@@ -1,11 +1,12 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { releaseInfo } from "@ryuiki/watershed-api/src/load";
-import { fixtureService } from "@ryuiki/watershed-api/test/fixture";
+import { fixtureService, rect } from "@ryuiki/watershed-api/test/fixture";
 import { asyncBufferFromFile } from "hyparquet";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Factory } from "../src/factory";
 import { GeometryReader } from "../src/geometry";
+import { OVERLAP_DEFAULTS } from "../src/guide";
 import { handle } from "../src/http";
 import { kukanConfig } from "../src/load";
 import { DEFAULT_LICENSE_ID } from "../src/rules";
@@ -234,6 +235,229 @@ describe("registering a draft", () => {
     expect(pointWithId.body.error).toBe("bad_request");
   });
 
+  it("clip: one watershed, given as an array or a string, is recorded in clip_watershed_ids", async () => {
+    const call = await connect(ALICE);
+    await call("create_or_update_draft", draftInput("ws-clip-one"));
+    for (const ids of [["830307-5"], "830307-5"]) {
+      const r = await call("tag_watersheds", {
+        name: "ws-clip-one",
+        tagging: "clip",
+        geojson: DAMS,
+        watershed_ids: ids,
+      });
+      expect(r.isError, JSON.stringify(r.body)).toBe(false);
+      expect(r.body.watershed_ids).toEqual(["830307", "830307-5"]);
+      expect(r.body.clip_watershed_ids).toEqual(["830307-5"]);
+      expect(r.body.warnings).toEqual([]);
+      const pkg = kukan.packages.find((p) => p.name === "ws-clip-one");
+      expect(pkg?.extras?.clip_watershed_ids).toEqual(["830307-5"]);
+    }
+  });
+
+  it("clip: four watersheds → their union with ancestors; repeating the call changes nothing; a new call replaces every tag", async () => {
+    const call = await connect(ALICE);
+    await call("create_or_update_draft", draftInput("ws-clip-four"));
+    const poly = (w: number, s: number, e: number, n: number) => ({
+      type: "Feature",
+      properties: {},
+      geometry: { type: "Polygon", coordinates: [rect(w, s, e, n)] },
+    });
+    // One piece inside each clip unit (two systems).
+    const pieces = [
+      poly(139.11, 35.6, 139.14, 35.62), // 830307-4
+      poly(139.16, 35.59, 139.165, 35.6), // 830307-5, outside 830307-52
+      poly(139.18, 35.61, 139.19, 35.62), // 830307-52
+      poly(139.47, 35.36, 139.5, 35.38), // 140013-5
+    ];
+    const args = {
+      name: "ws-clip-four",
+      tagging: "clip",
+      geojson: { type: "FeatureCollection", features: pieces },
+      watershed_ids: ["830307-52", "140013-5", "830307-4", "830307-5"],
+    };
+    const first = await call("tag_watersheds", args);
+    expect(first.isError, JSON.stringify(first.body)).toBe(false);
+    expect(first.body.watershed_ids).toEqual([
+      "140013",
+      "830307",
+      "140013-5",
+      "830307-4",
+      "830307-5",
+      "830307-52",
+    ]);
+    expect(first.body.clip_watershed_ids).toEqual([
+      "140013-5",
+      "830307-4",
+      "830307-5",
+      "830307-52",
+    ]);
+    expect(first.body.warnings).toEqual([]);
+    const extrasOf = () =>
+      kukan.packages.find((p) => p.name === "ws-clip-four")?.extras;
+    const after = structuredClone(extrasOf());
+    expect(after?.watershed_tagging).toBe("clip");
+
+    const again = await call("tag_watersheds", args);
+    expect(again.body).toEqual(first.body);
+    expect(extrasOf()).toEqual(after);
+
+    // Data reaching into 140013 outside 140013-5: same tags, and a warning.
+    const wider = await call("tag_watersheds", {
+      ...args,
+      geojson: {
+        type: "FeatureCollection",
+        features: [...pieces, poly(139.47, 35.31, 139.5, 35.33)],
+      },
+    });
+    expect(wider.body.watershed_ids).toEqual(first.body.watershed_ids);
+    expect(wider.body.warnings).toEqual([
+      expect.objectContaining({ field: "watershed_ids" }),
+    ]);
+
+    // A later call with one unit replaces the tags, it does not add to them.
+    const one = await call("tag_watersheds", {
+      ...args,
+      geojson: DAMS,
+      watershed_ids: ["830307-5"],
+    });
+    expect(one.body.watershed_ids).toEqual(["830307", "830307-5"]);
+    expect(extrasOf()?.clip_watershed_ids).toEqual(["830307-5"]);
+
+    // point drops the clip list.
+    await call("tag_watersheds", {
+      name: "ws-clip-four",
+      tagging: "point",
+      geojson: DAMS,
+    });
+    expect(extrasOf()?.clip_watershed_ids).toBeUndefined();
+
+    // An unknown ID among them refuses the whole call.
+    const unknown = await call("tag_watersheds", {
+      ...args,
+      watershed_ids: ["830307-5", "999999"],
+    });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.body.error).toBe("not_found");
+  });
+
+  it("admin-overlap: a polygon only touching a neighbour at the boundary does not tag it", async () => {
+    const call = await connect(ALICE);
+    await call("create_or_update_draft", draftInput("ws-touch"));
+    // In 830307-5, its west edge ~9 m over 830307-4 (as a 小地域 polygon drawn
+    // from other data would): intersect hits both units at level 2.
+    const area = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: { name: "小地域" },
+          geometry: {
+            type: "Polygon",
+            coordinates: [rect(139.1499, 35.585, 139.165, 35.595)],
+          },
+        },
+      ],
+    };
+    const hit = await factory.watersheds.intersect(area, 2);
+    expect((hit.body.watersheds as { id: string }[]).map((w) => w.id)).toEqual([
+      "830307-4",
+      "830307-5",
+    ]);
+    const args = { name: "ws-touch", tagging: "admin-overlap", geojson: area };
+    const r = await call("tag_watersheds", args);
+    expect(r.isError, JSON.stringify(r.body)).toBe(false);
+    expect(r.body.watershed_ids).toEqual(["830307", "830307-5"]);
+    expect(r.body.deepest).toBe("830307-5");
+    expect(r.body.excluded).toEqual([
+      expect.objectContaining({ id: "830307-4", level: 2 }),
+    ]);
+    const again = await call("tag_watersheds", args);
+    expect(again.body).toEqual(r.body);
+  });
+
+  it("point / admin-overlap: data smaller than the minimum area still lands; points keep the units they touch", async () => {
+    const call = await connect(ALICE);
+    await call("create_or_update_draft", draftInput("ws-small"));
+    // ~25 m² inside 830307-52: under 100 m², yet it lies there.
+    const pond = {
+      type: "Polygon",
+      coordinates: [rect(139.19, 35.61, 139.19005, 35.61005)],
+    };
+    const small = await call("tag_watersheds", {
+      name: "ws-small",
+      tagging: "admin-overlap",
+      geojson: pond,
+    });
+    expect(small.isError, JSON.stringify(small.body)).toBe(false);
+    expect(small.body.watershed_ids).toEqual([
+      "830307",
+      "830307-5",
+      "830307-52",
+    ]);
+    // The boundary sliver plus a point inside 830307-4: the point counts.
+    const mixed = await call("tag_watersheds", {
+      name: "ws-small",
+      tagging: "point",
+      geojson: {
+        type: "GeometryCollection",
+        geometries: [
+          {
+            type: "Polygon",
+            coordinates: [rect(139.1499, 35.585, 139.165, 35.595)],
+          },
+          { type: "Point", coordinates: [139.12, 35.6] },
+        ],
+      },
+    });
+    expect(mixed.body.watershed_ids).toEqual(["830307"]);
+    expect(mixed.body.excluded).toEqual([]);
+  });
+
+  it("clip: a clip ID the data never touches is a warning", async () => {
+    const call = await connect(ALICE);
+    await call("create_or_update_draft", draftInput("ws-clip-extra"));
+    const r = await call("tag_watersheds", {
+      name: "ws-clip-extra",
+      tagging: "clip",
+      geojson: DAMS,
+      watershed_ids: ["830307-5", "140013-5"],
+    });
+    expect(r.isError, JSON.stringify(r.body)).toBe(false);
+    expect(r.body.warnings).toEqual([
+      expect.objectContaining({
+        field: "watershed_ids",
+        message: expect.stringContaining("140013-5"),
+      }),
+    ]);
+  });
+
+  it("admin-overlap: the thresholds come from the config", async () => {
+    // With no minimum, the sliver counts and two level-2 units stop at level 1.
+    factory = new Factory(
+      fixtureService(),
+      new GeometryReader(() => asyncBufferFromFile(FIXTURE_PARQUET)),
+      releaseInfo("watersheds.parquet"),
+      {
+        baseUrl: BASE,
+        org: ORG.name,
+        fetch: kukan.fetch,
+        overlap: { minRatio: 0, minM2: 0 },
+      },
+    );
+    const call = await connect(ALICE);
+    await call("create_or_update_draft", draftInput("ws-touch-0"));
+    const r = await call("tag_watersheds", {
+      name: "ws-touch-0",
+      tagging: "admin-overlap",
+      geojson: {
+        type: "Polygon",
+        coordinates: [rect(139.1499, 35.585, 139.165, 35.595)],
+      },
+    });
+    expect(r.body.watershed_ids).toEqual(["830307"]);
+    expect(factory.guide()).toContain("0% 未満、または 0 m²");
+  });
+
   it("clip: validate_draft wants the watershed polygon's full credit", async () => {
     const call = await connect(ALICE);
     await call("create_or_update_draft", draftInput("ws-clip-credit"));
@@ -270,6 +494,14 @@ describe("registering a draft", () => {
     });
     const ok = await call("validate_draft", { name: "ws-clip-credit" });
     expect(ok.body.errors).toEqual([]);
+    // A clip draft tagged before clip_watershed_ids existed is caught.
+    const stored = kukan.packages.find((p) => p.name === "ws-clip-credit");
+    expect(stored?.extras?.clip_watershed_ids).toEqual(["830307"]);
+    if (stored?.extras) delete stored.extras.clip_watershed_ids;
+    const old = await call("validate_draft", { name: "ws-clip-credit" });
+    expect(old.body.errors).toEqual([
+      expect.objectContaining({ field: "extras.clip_watershed_ids" }),
+    ]);
   });
 
   it("leaves licence judgement to the agent: no source-licence check, the agent's license_id is kept", async () => {
@@ -458,10 +690,23 @@ describe("kukanConfig", () => {
     expect(kukanConfig({ KUKAN_URL: "https://kukan.test/" })).toEqual({
       baseUrl: "https://kukan.test",
       org: ORG.name,
+      overlap: OVERLAP_DEFAULTS,
     });
     expect(
       kukanConfig({ KUKAN_URL: "https://kukan.test", KUKAN_ORG: "other" })?.org,
     ).toBe("other");
     expect(kukanConfig({})).toBe(null);
+  });
+
+  it("reads the overlap thresholds from the environment", () => {
+    const env = { KUKAN_URL: "https://kukan.test" };
+    expect(
+      kukanConfig({
+        ...env,
+        TAG_MIN_OVERLAP_RATIO: "0.05",
+        TAG_MIN_OVERLAP_M2: "0",
+      })?.overlap,
+    ).toEqual({ minRatio: 0.05, minM2: 0 });
+    expect(() => kukanConfig({ ...env, TAG_MIN_OVERLAP_M2: "x" })).toThrow();
   });
 });

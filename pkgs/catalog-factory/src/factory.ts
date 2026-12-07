@@ -53,6 +53,7 @@ export class Factory {
     return guideText({
       clipVersion: this.clipVersion,
       clipCredit: this.clipCredit,
+      overlap: this.kukan?.overlap,
     });
   }
 

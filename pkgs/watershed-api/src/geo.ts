@@ -213,3 +213,43 @@ export function shapesIntersectPolygon(
   }
   return false;
 }
+
+/** Closed rectangle ring (lon/lat). */
+export function rectRing(w: number, s: number, e: number, n: number): Ring {
+  return [
+    [w, s],
+    [e, s],
+    [e, n],
+    [w, n],
+    [w, s],
+  ];
+}
+
+/** Area in m² of lon/lat polygons, holes subtracted (equirectangular at each ring's mean latitude; fine for tens of km). */
+export function polygonsAreaM2(polygons: Polygon[]): number {
+  const ringM2 = (ring: Ring) => {
+    if (ring.length < 3) return 0;
+    const lat = ring.reduce((sum, p) => sum + p[1], 0) / ring.length;
+    const { kx, ky } = metresPerDegree(lat);
+    let a = 0;
+    for (const [p, q] of segments([...ring, ring[0]]))
+      a += p[0] * q[1] - q[0] * p[1];
+    return (Math.abs(a) / 2) * kx * ky;
+  };
+  let m2 = 0;
+  for (const [outer, ...holes] of polygons)
+    if (outer) m2 += ringM2(outer) - holes.reduce((s, h) => s + ringM2(h), 0);
+  return m2;
+}
+
+/** Metres from `pt` to the nearest of `polygons`: 0 inside one. */
+export function distanceToPolygonsM(pt: Pos, polygons: Polygon[]): number {
+  if (polygons.some((polygon) => pointInPolygon(pt, polygon))) return 0;
+  let d = Infinity;
+  for (const polygon of polygons) {
+    for (const ring of polygon)
+      for (const [a, b] of segments(ring))
+        d = Math.min(d, segmentDistanceM(pt, a, b));
+  }
+  return d;
+}
