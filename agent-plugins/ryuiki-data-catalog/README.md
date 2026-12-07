@@ -26,9 +26,45 @@
 
 ### Claude のアプリ（デスクトップ・Web）
 
-1. **カスタマイズ** → **プラグイン** → **追加** → **マーケットプレイスを追加** で `yu23ki14/ryuiki-opendata` を追加する
-2. 一覧の **ryuiki-data-catalog** を追加する
-3. **設定** → **プラグイン** → **ryuiki-data-catalog** で、2 つのコネクタ（`ryuiki-watershed`・`kukan`）をそのまま接続する。ヘッダーは要りません
+トークンもヘッダーも要りません。マーケットプレイスを追加して、プラグインを入れるだけです。
+
+**1. マーケットプレイスを追加する**
+
+左のメニューの **プラグイン** を開き、右上の **追加** → **マーケットプレイスを追加** を選びます。
+
+![左のメニューのプラグインから、追加 → マーケットプレイスを追加](./images/claude-add-marketplace.png)
+
+**2. リポジトリから追加する**
+
+**リポジトリから追加** を選びます。
+
+![マーケットプレイスを追加のダイアログで、リポジトリから追加](./images/claude-add-from-repository.png)
+
+**3. リポジトリの URL を入れて同期する**
+
+`https://github.com/yu23ki14/ryuiki-opendata`（または `yu23ki14/ryuiki-opendata`）を入れ、**同期** を押します。**自動的に同期** はオンのままにしておくと、プラグインが更新されたときに新しい版に追いつきます。
+
+![リポジトリの URL を入れて同期](./images/claude-repository-url.png)
+
+**4. ryuiki-data-catalog を開く**
+
+プラグインの画面の **追加したマーケットプレイスから** に、**ryuiki-data-catalog** と ryuiki-data-factory が並びます。ryuiki-data-catalog を開きます。
+
+![追加したマーケットプレイスから、ryuiki-data-catalog](./images/claude-catalog-in-list.png)
+
+**5. 追加する**
+
+右上の **追加** を押します。コネクタ `ryuiki-watershed`（流域解決）と `kukan`（カタログ）が **接続済み** になれば完了です。どちらも読み取りだけなので、接続の設定はありません。
+
+![Ryuiki data catalog の画面で、追加と、接続済みの 2 つのコネクタ](./images/claude-catalog-add.png)
+
+**6. 使ってみる**
+
+新しいチャットで、たとえば次のように頼みます。
+
+> 相模川流域にどんなデータがあるか、KUKAN で探して
+
+Claude はスキル `watershed-data-search` に沿って、流域 ID を引き、KUKAN でデータセットを探して読みます。流域 ID でデータセットを引くときは Web 取得を使うので、**設定** → **機能** で **ファイル作成時にインターネットを使用** をオンにし、許可ウェブサイトに `catalog.ryuiki.org` を含めてください（手順は [ryuiki-data-factory の GETTING-STARTED](../ryuiki-data-factory/GETTING-STARTED.md) の 4）。
 
 ### Agent Plugins に対応したクライアント
 
