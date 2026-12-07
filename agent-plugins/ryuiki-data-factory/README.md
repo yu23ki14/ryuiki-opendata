@@ -1,4 +1,4 @@
-# datafactory
+# ryuiki-data-factory（RyuikiDataFactory）
 
 流域オープンデータカタログのデータファクトリーを、エージェントからすぐ使えるようにするプラグインです。
 
@@ -21,18 +21,21 @@
 
 Claude のアプリ（デスクトップ・Web）で、入れてから 1 件を下書きして公開するまでの手順は [GETTING-STARTED.md](./GETTING-STARTED.md) にまとめています。
 
+> [!NOTE]
+> 0.2.2 までの名前は `datafactory` でした。入れている人は、`datafactory` を外してから `ryuiki-data-factory` を入れ、KUKAN API トークン（Claude のアプリではコネクタのヘッダー）を設定し直してください。名前が変わったので、`/plugin update` では移りません。
+
 ### Claude Code
 
 ```
 /plugin marketplace add yu23ki14/ryuiki-opendata
-/plugin install datafactory@ryuiki-opendata
+/plugin install ryuiki-data-factory@ryuiki-opendata
 ```
 
-有効にするときに KUKAN API トークンを聞かれます。入れた値は OS の安全な保管場所に保存されます。流域を引くだけなら空のままでかまいません。あとから変えるときは `/plugin` → datafactory → 設定。
+有効にするときに KUKAN API トークンを聞かれます。入れた値は OS の安全な保管場所に保存されます。流域を引くだけなら空のままでかまいません。あとから変えるときは `/plugin` → ryuiki-data-factory → 設定。
 
 ### Agent Plugins に対応したクライアント
 
-このディレクトリ（`agent-plugins/datafactory/`）をクライアントの手順に従って読み込みます。`mcp.json` にはトークンを書けないので（仕様で秘密情報は禁止）、書き込みを使うときは factory だけ、下の「自分の MCP 設定に書く」でトークン付きの設定を足してください。
+このディレクトリ（`agent-plugins/ryuiki-data-factory/`）をクライアントの手順に従って読み込みます。`mcp.json` にはトークンを書けないので（仕様で秘密情報は禁止）、書き込みを使うときは factory だけ、下の「自分の MCP 設定に書く」でトークン付きの設定を足してください。
 
 ## 自分の MCP 設定に書く（別の URL・トークン付き）
 

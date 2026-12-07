@@ -93,7 +93,7 @@ Each workspace package has its own `AGENTS.md`. **Read the relevant one before w
 - `pkgs/generate-watershed-polygon/AGENTS.md` — Python/uv pipeline: J-FlwDir → nested watershed polygons + provisional IDs for all of Japan, and GeoParquet/PMTiles
 - `pkgs/catalog-factory/AGENTS.md` — remote MCP (Vercel Functions) for registering watershed data as private KUKAN drafts: the guide, the authoritative watershed polygon, and the caller's KUKAN token
 - `pkgs/watershed-api/AGENTS.md` — REST API (`/v0`) + MCP (`/mcp`, stdio) that resolve watershed IDs by ID, name and location; Vercel Functions reading the released PMTiles by Range
-- `agent-plugins/AGENTS.md` — plugins we distribute (Agent Plugins + Claude Code formats; the root `.claude-plugin/marketplace.json` lists them): `datafactory` bundles the two MCP servers and a registration skill
+- `agent-plugins/AGENTS.md` — plugins we distribute (Agent Plugins + Claude Code formats; the root `.claude-plugin/marketplace.json` lists them): `ryuiki-data-catalog` (read: watershed resolver + KUKAN's read MCP, search skill) and `ryuiki-data-factory` (watershed resolver + factory MCP, registration skill)
 
 ## Monorepo layout
 

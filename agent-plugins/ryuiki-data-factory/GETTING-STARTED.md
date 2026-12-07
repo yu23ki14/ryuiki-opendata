@@ -1,6 +1,9 @@
 # Claude アプリではじめてのデータを登録する
 
-Claude のアプリ（デスクトップ・Web）に datafactory を入れて、流域のデータを 1 件、KUKAN に下書きとして登録し、公開するまでの手順です。Claude Code での入れ方は [README](./README.md) を見てください。
+Claude のアプリ（デスクトップ・Web）に ryuiki-data-factory を入れて、流域のデータを 1 件、KUKAN に下書きとして登録し、公開するまでの手順です。Claude Code での入れ方は [README](./README.md) を見てください。
+
+> [!NOTE]
+> スクリーンショットは改名前に撮ったもので、プラグインの名前が「Datafactory」と表示されています。今の名前は ryuiki-data-factory です。0.2.2 までの datafactory を入れている人は、外してから入れ直してください。
 
 > [!WARNING]
 > 流域 ID は v0（デモ）です。書き込み先は検証用の KUKAN だけです。
@@ -23,13 +26,13 @@ Claude のアプリ（デスクトップ・Web）に datafactory を入れて、
 
 1. Claude の左のメニューで **カスタマイズ** → **プラグイン** を開く
 2. 右上の **追加** → **マーケットプレイスを追加** で、このリポジトリ `yu23ki14/ryuiki-opendata` を追加する
-3. 一覧に出る **Datafactory** の **+** を押して追加する
+3. 一覧に出る **ryuiki-data-factory**（アプリによっては Ryuiki Data Factory のように表示されます）の **+** を押して追加する
 
 ![カスタマイズのプラグインから、追加 → マーケットプレイスを追加](./images/claude-add-marketplace.png)
 
 ## 3. コネクタをつなぎ、トークンを設定する
 
-1. **設定** → **プラグイン** → **Datafactory** を開く
+1. **設定** → **プラグイン** → **ryuiki-data-factory** を開く
 2. コネクタが 2 つ並んでいるので、それぞれ接続する
    - `ryuiki-watershed`（流域解決）：トークンは要りません。そのまま接続する
    - `ryuiki-factory`（登録ファクトリー）：リクエストのヘッダーに、手順 1 の API トークンを次の形で入れて接続する
@@ -43,7 +46,7 @@ Claude のアプリ（デスクトップ・Web）に datafactory を入れて、
      ヘッダーを入れる欄が見つからないときは、管理者に相談してください
 3. 2 つとも **接続済み** になれば完了です
 
-![設定のプラグインで、Datafactory の 2 つのコネクタが接続済み](./images/claude-plugin-connectors.png)
+![設定のプラグインで、ryuiki-data-factory の 2 つのコネクタが接続済み](./images/claude-plugin-connectors.png)
 
 トークンがなくても、流域を引くことと、factory の `read_guide`・`get_watershed_geometry` は使えます。書き込みのツールが「トークンがない」と返したら、このヘッダーを見直してください。
 

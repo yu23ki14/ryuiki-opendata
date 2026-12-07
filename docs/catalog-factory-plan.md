@@ -113,7 +113,7 @@
 
 **プラグインで配る（#38）**
 
-流域解決とファクトリーのMCP、登録の進め方のスキルを、プラグイン`agent-plugins/datafactory/`にまとめて配る。形式は[Agent Plugins](https://agent-plugins.org/) 1.0.0とClaude Codeのプラグインの両方にし、Claude Codeではリポジトリをマーケットプレイスとして追加すれば入れられる。
+流域解決とファクトリーのMCP、登録の進め方のスキルを、プラグイン`agent-plugins/ryuiki-data-factory/`にまとめて配る（はじめの名前は`datafactory`）。カタログを読む側には、流域解決とKUKANの読み取りのMCP（`https://catalog.ryuiki.org/api/mcp`）、流域でデータを探すスキルを、プラグイン`agent-plugins/ryuiki-data-catalog/`で配る。形式は[Agent Plugins](https://agent-plugins.org/) 1.0.0とClaude Codeのプラグインの両方にし、Claude Codeではリポジトリをマーケットプレイスとして追加すれば入れられる。
 
 - **URLはプラグインに固定で書く。** 別のデプロイやローカルにつなぐ人は、自分のクライアントのMCP設定に書く
 - **トークンはプラグインに入れない。** 各自がクライアントで設定する。Claude Codeはプラグインを有効にするときにトークンを聞き、OSの安全な保管場所にしまう。Agent Pluginsの形式は秘密情報を書けないので、ほかのクライアントは自分のMCP設定でヘッダーを足す。OAuthには対応しない
@@ -163,7 +163,7 @@
 | [#31](https://github.com/yu23ki14/ryuiki-opendata/issues/31) | パッケージの骨格と、Vercel Functionsに置くリモートMCPサーバー。手引き、`get_watershed_geometry`、トークンの受け取り | Claude CodeとClaude ChatのWeb版からつなぎ、手引きを読んで流域ポリゴンを取れる                                                                                                           |
 | [#33](https://github.com/yu23ki14/ryuiki-opendata/issues/33) | KUKANへの書き込み（下書き・アップロード・流域タグ・検査）                                                           | Claude Codeが自分で手順を考えて、検証用のKUKANに相模川の地物の下書きを登録し、`validate_draft`が通る。ダム（W01）は非商用なので、手引きを読んだエージェントが登録を控えることを確かめる |
 | [#32](https://github.com/yu23ki14/ryuiki-opendata/issues/32) | 別のエージェントで試して手引きを直す（GBIFの出現記録）                                                              | Claude Code以外のエージェントが、手引きだけを頼りに相模川の出現記録の下書きを登録できる。つまずいた点を手引きと検査に書き戻す                                                           |
-| [#38](https://github.com/yu23ki14/ryuiki-opendata/issues/38) | 流域解決とファクトリーのMCPをプラグインにして配る（`agent-plugins/datafactory/`）                                   | Claude Codeの検証（`claude plugin validate`）とAgent Pluginsのスキーマに通り、プラグインのどのファイルにも秘密情報がない                                                                |
+| [#38](https://github.com/yu23ki14/ryuiki-opendata/issues/38) | 流域解決とファクトリーのMCPをプラグインにして配る（`agent-plugins/ryuiki-data-factory/`）                           | Claude Codeの検証（`claude plugin validate`）とAgent Pluginsのスキーマに通り、プラグインのどのファイルにも秘密情報がない                                                                |
 
 本番のKUKANへの登録は、v1の流域ID（#8）が決まってから始める。
 
