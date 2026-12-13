@@ -7,7 +7,9 @@ import { syncSchedule } from "./src/schedule.ts";
  *
  * Plain vars are below. Secrets are set on the Worker with
  * `cf workers secrets update <NAME> --worker ryuiki-toban-bridge` (local dev:
- * `.dev.vars`): VERIFIER_PRIVATE_KEY, and, once #45 decides them, the sync
+ * `.dev.vars`): VERIFIER_PRIVATE_KEY (Keeper "toban-bridge KUKAN verifier key
+ * (base)"), TOBAN_LOOKUP_SECRET (Keeper "CF lookup read secret", = the Base
+ * identity's LOOKUP_READ_SECRET), and, once #45 decides them, the other sync
  * settings in `.dev.vars.example`. A missing one is a 503 naming it (the
  * Cron Trigger logs `not_configured`).
  *
@@ -30,8 +32,12 @@ export default defineConfig({
     env: {
       KUKAN_API_URL: bindings.text("https://catalog.ryuiki.org"),
       KUKAN_SITE_URL: bindings.text("https://catalog.ryuiki.org"),
-      // Placeholder until Toban ships /connect/kukan.
+      // Base (decided 2026-12-13). Toban is generalizing its /connect page
+      // to every provider; until /connect/kukan exists the redirect 404s.
       TOBAN_APP_URL: bindings.text("https://toban.xyz"),
+      TOBAN_IDENTITY_URL: bindings.text(
+        "https://toban-identity-base.kawabeyuki23.workers.dev",
+      ),
     },
   },
 });
