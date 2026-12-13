@@ -77,6 +77,8 @@ When an agent makes a mistake, fix the environment so it cannot recur.
 
 Stop and ask when: the same check fails 3 times for different reasons, the fix needs a spec/licence decision for repo code or repo-built data, data would be published, or the change grows beyond the issue's scope.
 
+Changing or deleting a DNS record (zone ryuiki.org) is done or approved by a human, even when the task says to move a domain: report the exact `cf dns records ...` command and the record's current content, and never skip `cf`'s confirmation with `--force` (the resolver.ryuiki.org switch did, 2026-12-13).
+
 ## Data and licenses
 
 - Code: MPL-2.0. Data this repo builds and publishes: CC BY 4.0, crediting every source used, with source URL and licence in its metadata.
