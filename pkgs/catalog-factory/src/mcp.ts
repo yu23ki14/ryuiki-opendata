@@ -12,7 +12,7 @@ import { toolResult } from "@ryuiki/watershed-api/src/mcp";
 import { NOTES, type Result } from "@ryuiki/watershed-api/src/service";
 import { z } from "zod";
 import { type Factory, SERVER_NAME, SERVER_VERSION } from "./factory";
-import { CLIP_TOLERANCE_M, GUIDE_URI } from "./guide";
+import { CLIP_TOLERANCE_M, GUIDE_URI, KUKAN_LICENSES } from "./guide";
 import { ROLES, TAGGINGS } from "./rules";
 import { kukanTokenFromRequest } from "./token";
 import { Writer } from "./writer";
@@ -128,7 +128,7 @@ function registerWriteTools(server: McpServer, ctx: RequestContext) {
     {
       title: "下書きを作る・更新する",
       description:
-        "KUKAN に非公開の下書きを作るか、ファクトリーが作った下書きのメタデータを更新する。組織と目印の extras（factory）はサーバーが入れる。データセットのライセンスは license_id で渡す（既定は CC-BY-4.0。KUKAN のライセンス ID）。extras は渡したキーだけを上書きする。watershed_ids などの流域タグは書けない（tag_watersheds で付ける）。公開済みのデータセットや、ファクトリーが作っていない下書きは断る。",
+        "KUKAN に非公開の下書きを作るか、ファクトリーが作った下書きのメタデータを更新する。組織と目印の extras（factory）はサーバーが入れる。データセットのライセンスは license_id で渡す（既定は CC-BY-4.0。KUKAN のライセンス ID。CC BY 4.0 で出せない元データも、手引きの順で実態に合った ID を付けて登録する）。extras は渡したキーだけを上書きする。watershed_ids などの流域タグは書けない（tag_watersheds で付ける）。公開済みのデータセットや、ファクトリーが作っていない下書きは断る。",
       inputSchema: {
         name: NAME,
         title: z.string().min(1).describe("題名"),
@@ -140,7 +140,11 @@ function registerWriteTools(server: McpServer, ctx: RequestContext) {
           .string()
           .optional()
           .describe(
-            "データセットのライセンス（KUKAN のライセンス ID。既定 CC-BY-4.0）",
+            `データセットのライセンス（KUKAN のライセンス ID。既定 CC-BY-4.0）。${Object.keys(
+              KUKAN_LICENSES,
+            )
+              .filter((id) => id !== "notspecified")
+              .join("・")} のどれか`,
           ),
         extras: z
           .record(z.string(), z.unknown())

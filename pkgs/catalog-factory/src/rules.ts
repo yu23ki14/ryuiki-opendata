@@ -3,13 +3,13 @@
  * Pure: takes the draft as KUKAN returns it, so tests need no KUKAN.
  */
 
-import { LIMITS, NAME_PATTERN } from "./guide";
+import { KUKAN_LICENSES, LIMITS, NAME_PATTERN } from "./guide";
 import type { KukanPackage, KukanResource } from "./kukan";
 
 /**
  * The dataset licence when the agent names none (KUKAN's ID for CC BY 4.0).
- * Whether a source may be republished is the agent's and the reviewer's
- * call (the guide), not a check here.
+ * Which licence a source gets is the agent's call (the guide), not a check
+ * here.
  */
 export const DEFAULT_LICENSE_ID = "CC-BY-4.0";
 
@@ -80,6 +80,16 @@ export function validatePackage(
     err(
       "licenseId",
       "データセットのライセンスが無い。create_or_update_draft で入れる",
+    );
+  else if (!Object.hasOwn(KUKAN_LICENSES, p.licenseId))
+    err(
+      "licenseId",
+      `KUKAN のライセンス ID でない（${p.licenseId}）。手引きの表から選んで create_or_update_draft で直す`,
+    );
+  else if (p.licenseId === "notspecified")
+    err(
+      "licenseId",
+      "notspecified は使わない。利用条件が分からない元データは other-closed にする",
     );
   if (p.ownerOrg !== o.ownerOrg)
     err(

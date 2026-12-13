@@ -669,6 +669,24 @@ describe("registering a draft", () => {
     expect(v.body.ok).toBe(true);
   });
 
+  it("registers a source that cannot be CC BY 4.0 under the fitting licence ID, and refuses IDs KUKAN does not have", async () => {
+    const call = await connect(ALICE);
+    for (const [license_id, error] of [
+      ["other-closed", false],
+      ["ODbL-1.0", false],
+      ["CC-BY-NC", true],
+      ["notspecified", true],
+    ] as const) {
+      await call("create_or_update_draft", {
+        ...draftInput("ws-lic", "利用条件の表示なし"),
+        license_id,
+      });
+      const v = await call("validate_draft", { name: "ws-lic" });
+      const fields = (v.body.errors as { field: string }[]).map((e) => e.field);
+      expect(fields.includes("licenseId"), license_id).toBe(error);
+    }
+  });
+
   it("warns when a published dataset has the same source_url", async () => {
     kukan.addPackage({
       name: "sagami-dams-old",

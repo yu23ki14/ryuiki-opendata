@@ -73,15 +73,16 @@ When an agent makes a mistake, fix the environment so it cannot recur.
 
 ### Escalate instead of looping
 
-Stop and ask when: the same check fails 3 times for different reasons, the fix needs a spec/licence decision, data would be published, or the change grows beyond the issue's scope.
+Stop and ask when: the same check fails 3 times for different reasons, the fix needs a spec/licence decision for repo code or repo-built data, data would be published, or the change grows beyond the issue's scope.
 
 ## Data and licenses
 
-- Code: MPL-2.0. Data we publish: CC BY 4.0, crediting every source used, with source URL and licence in its metadata.
+- Code: MPL-2.0. Data this repo builds and publishes: CC BY 4.0, crediting every source used, with source URL and licence in its metadata.
 - `data/raw/<source>/<version>/` — input data. Gitignored, never committed; worktrees share it by symlink.
 - `data/<dataset>/` — data this repo builds and publishes (the watershed map). Committed, so the PR shows what changes. Large binaries go to release assets.
 - Catalog-factory output (data clipped from other sources) is **not** committed: it is uploaded to KUKAN as a private draft, and a human reviews and publishes it there (`docs/catalog-factory-plan.md`).
-- Use only openly licensed sources. New sources and licence decisions are reviewed by a human — in the PR for repo-built data, on the KUKAN draft for factory output.
+- Repo-built data uses only openly licensed sources; new sources and licence decisions are reviewed by a human in the PR.
+- Factory output may use any licence: the agent registers it under the fitting KUKAN licence ID by the guide's rule (`pkgs/catalog-factory/src/guide.ts`) without asking, and a human checks the draft before publishing it.
 - Published IDs are permanent: never renumber or reuse them.
 - Source-specific details (where to get it, credits, caveats) live in the AGENTS.md of the package that uses it.
 
