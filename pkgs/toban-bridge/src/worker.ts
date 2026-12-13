@@ -33,7 +33,7 @@ export async function scheduledSync(env: Env, o: Overrides = {}) {
   try {
     const result = await runSync(config, o);
     const errors = result.outcomes.filter((x) => x.status === "error");
-    console.log(
+    (errors.length ? console.error : console.log)(
       JSON.stringify({
         sync: errors.length ? "error" : "ok",
         since: result.since,

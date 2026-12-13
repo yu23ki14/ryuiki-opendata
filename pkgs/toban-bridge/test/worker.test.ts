@@ -123,10 +123,22 @@ describe("SYNC_SCHEDULE", () => {
     expect(syncSchedule("  ")).toBe("*/15 * * * *");
     expect(syncSchedule(" 0 3 * * * ")).toBe("0 3 * * *");
     expect(syncSchedule("0,30 1-5 * * 1")).toBe("0,30 1-5 * * 1");
+    expect(syncSchedule("0-30/10 */2 1 1,6 0")).toBe("0-30/10 */2 1 1,6 0");
   });
 
   it("refuses anything else", () => {
-    for (const bad of ["every hour", "* * * *", "* * * * * *", "0 3 * * MON"])
+    for (const bad of [
+      "every hour",
+      "* * * *",
+      "* * * * * *",
+      "0 3 * * MON",
+      "*/0 * * * *",
+      "99 99 * * *",
+      "--- * * * *",
+      "5-1 * * * *",
+      "0 0 0 * *",
+      "0 0 * * 7",
+    ])
       expect(() => syncSchedule(bad)).toThrow("SYNC_SCHEDULE");
   });
 
