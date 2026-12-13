@@ -6,19 +6,14 @@ name: Deploy (Cloudflare Workers)
 # scripts/deploy-plan.sh decides; see AGENTS.md > Deploy. No product is named
 # here, so a new Worker package only needs a `deploy` script.
 #
-# Run it by hand (Actions > Deploy > Run workflow, or
-# `gh workflow run deploy.yml -f deploy_all=true`) to redeploy every product.
+# A manual run (Actions > Deploy > Run workflow, or `gh workflow run
+# deploy.yml`) redeploys every product.
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
-    inputs:
-      deploy_all:
-        description: Deploy every product, not only the changed ones
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -42,10 +37,8 @@ jobs:
       - id: plan
         run: scripts/deploy-plan.sh
         env:
-          # A manual run without deploy_all compares with nothing, so it
-          # deploys every product too.
-          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
-          DEPLOY_ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_all }}
+          BEFORE: ${{ github.event.before }}
+          DEPLOY_ALL: ${{ github.event_name == 'workflow_dispatch' }}
 
   deploy:
     needs: plan
@@ -60,7 +53,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.products) }}
     # One deploy per Worker at a time; a newer push waits instead of cancelling
-    # a deploy halfway.
+    # a deploy halfway. Each job deploys the current head of main (not the
+    # pushed commit), so a job that runs late never puts older code back.
     concurrency:
       group: deploy-${{ matrix.dir }}
       cancel-in-progress: false
@@ -69,6 +63,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4

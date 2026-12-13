@@ -98,6 +98,7 @@ done
 add "biome" "npx biome check --no-errors-on-unmatched --files-ignore-unknown=true ."
 
 # --- 2. Workspace packages ---------------------------------------------------
+CHANGED_DIRS=""
 if [ $ALL -eq 1 ]; then
   TARGETS=$ALL_PKGS
 else
@@ -114,6 +115,10 @@ else
   [ ${#FILTERS[@]} -gt 0 ] && TARGETS=$(pkg_table "${FILTERS[@]}")
 fi
 if [ $AFFECTED -eq 1 ]; then
+  if [ -n "$CHANGED_DIRS" ] && [ -z "$TARGETS" ]; then
+    echo "verify: packages changed ($CHANGED_DIRS) but pnpm listed none" >&2
+    exit 1
+  fi
   [ -n "$TARGETS" ] && cut -f1,2 <<<"$TARGETS"
   exit 0
 fi
