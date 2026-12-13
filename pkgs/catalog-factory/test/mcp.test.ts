@@ -140,6 +140,10 @@ describe("MCP tools and the guide", () => {
       "J-FlwDir",
       "GBIF",
       "ODbL",
+      "シームレス地質図",
+      "L03-b",
+      "公共データ利用規約（第1.0版）",
+      "転載を断っている",
     ])
       expect(text, must).toContain(must);
     expect(c.getInstructions()).toContain(GUIDE_URI);
