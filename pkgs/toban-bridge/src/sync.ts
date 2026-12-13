@@ -113,7 +113,7 @@ async function handle(deps: SyncDeps, event: Activity): Promise<Outcome> {
   try {
     // The event may be old: act only on what the dataset is now.
     const pkg = await deps.kukan.getPackage(event.package.id);
-    if (!pkg || pkg.state !== "active")
+    if (pkg?.state !== "active")
       return { ...base, status: "skipped_not_active" };
     if (pkg.private) return { ...base, status: "skipped_private" };
     if (

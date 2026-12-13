@@ -99,8 +99,7 @@ export class FakeKukan {
       const id = decodeURIComponent(m[1]);
       const pkg = this.packages.get(id);
       // KUKAN's GET without ?state= serves active datasets only.
-      if (!pkg || pkg.state !== "active")
-        return json(404, { detail: "Not found" });
+      if (pkg?.state !== "active") return json(404, { detail: "Not found" });
       if (method === "GET") return json(200, structuredClone(pkg));
       if (method === "PUT") {
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;

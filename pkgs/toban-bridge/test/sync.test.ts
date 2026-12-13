@@ -269,13 +269,102 @@ describe("sync", () => {
     expect(chain.thanks).toEqual([]);
   });
 
-  it("reads every page of the activity", async () => {
+  it("reads every page of the activity: `since` first, then only `cursor`", async () => {
     kukan.pageSize = 2;
     for (let i = 0; i < 5; i++)
       kukan.publish({ id: `p${i}`, name: `d${i}` }, RECENT);
     const r = await sync(deps());
     expect(r.outcomes).toHaveLength(5);
     expect(chain.thanks).toHaveLength(5);
+    expect(
+      kukan.activityCalls.map((q) => Object.keys(q).sort().join()),
+    ).toEqual(["limit,since", "cursor,limit", "cursor,limit"]);
+  });
+
+  it("counts only publications: package.published, or package.created already active", async () => {
+    kukan.publish(
+      { id: "p1", name: "updated-only" },
+      RECENT,
+      "package.updated",
+    );
+    kukan.publish(
+      { id: "p2", name: "created-draft", state: "draft" },
+      RECENT,
+      "package.created",
+    );
+    kukan.publish(
+      { id: "p3", name: "created-active" },
+      RECENT,
+      "package.created",
+    );
+    kukan.publish(
+      { id: "p4", name: "deleted-only" },
+      RECENT,
+      "package.deleted",
+    );
+
+    const r = await sync(deps());
+
+    expect(r.outcomes.map((o) => [o.name, o.status])).toEqual([
+      ["created-active", "done"],
+    ]);
+    expect(chain.thanks).toHaveLength(1);
+  });
+
+  it("skips a dataset deleted since it was published", async () => {
+    const pkg = kukan.publish({ id: "p1", name: "gone" }, RECENT);
+    pkg.state = "deleted";
+    const r = await sync(deps());
+    expect(r.outcomes[0].status).toBe("skipped_not_active");
+  });
+
+  it("writes nothing for the THX when the mint would revert, but still credits", async () => {
+    kukan.publish({ id: "p1", name: "sagami-wq" }, RECENT);
+    chain.revertCheck = true;
+    const r = await sync(deps());
+    expect(r.outcomes[0]).toMatchObject({
+      status: "error",
+      hat: "minted",
+      thanks: "failed",
+    });
+    expect(r.outcomes[0].error).toContain("mint allowance exceeded");
+    expect(kukan.puts).toHaveLength(1);
+    const extras = kukan.packages.get("p1")?.extras ?? {};
+    expect(extras[EXTRAS_CONTRIBUTOR]).toBe(ALICE);
+    expect(EXTRAS_THANKS in extras).toBe(false);
+  });
+
+  it("does not let a failed role hold back the THX", async () => {
+    kukan.publish({ id: "p1", name: "sagami-wq" }, RECENT);
+    chain.mintHat = async () => {
+      throw new Error("Not authorized");
+    };
+    const r = await sync(deps());
+    expect(r.outcomes[0]).toMatchObject({
+      status: "error",
+      hat: "failed",
+      thanks: "sent",
+    });
+    expect(chain.thanks).toHaveLength(1);
+  });
+
+  it("does not send when another run's claim replaced ours", async () => {
+    const pkg: KukanPackage = kukan.publish(
+      { id: "p1", name: "sagami-wq" },
+      RECENT,
+    );
+    const put = kukan.fetch;
+    kukan.fetch = async (input, init) => {
+      const res = await put(input, init);
+      if (init?.method === "PUT") {
+        const now = kukan.packages.get(pkg.id) as KukanPackage;
+        now.extras = { ...now.extras, [EXTRAS_THANKS]: "pending:other-run" };
+      }
+      return res;
+    };
+    const r = await sync(deps());
+    expect(r.outcomes[0]).toMatchObject({ status: "done", thanks: "already" });
+    expect(chain.thanks).toEqual([]);
   });
 
   it("stops starting datasets when the time budget runs out", async () => {
