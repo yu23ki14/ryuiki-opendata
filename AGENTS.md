@@ -36,6 +36,8 @@ Rules that must hold are enforced by hooks/scripts, not just by this text. When 
 
 State 3–7 acceptance criteria that a machine or a quick manual check can decide (test names, commands, output files, numeric tolerances such as "相模川 area within ±5% of the published value"). If only the user can decide something (licence calls, ID scheme, thresholds), ask once, up front, with every open question together.
 
+When the code depends on an API another repo is building in parallel (KUKAN, Toban), read that repo's branch and ADR before coding against it, not only the issue you wrote: #56 was first written against an activity API shape that KUKAN's ADR-075 had already replaced.
+
 ### 3. Implement → verify → fix (the loop)
 
 - `scripts/verify.sh` is the Definition of Done. It diffs against `origin/main`, runs Biome, and for every changed package **and every package depending on it** runs that package's `verify` script, or else its `typecheck` + `test`. Packages are discovered from `pnpm-workspace.yaml`; give a package special checks via a `verify` script in its `package.json`, not by editing `verify.sh`. `--list` shows the plan, `--all` runs everything.
