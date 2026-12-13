@@ -112,6 +112,7 @@ pnpm catalog-factory dev  # → pkgs/catalog-factory: http://localhost:5176/mcp
 pnpm toban-bridge dev     # → pkgs/toban-bridge: http://localhost:5177/connect
 pnpm agent-plugins test   # → agent-plugins: checks the distributed plugins
 pnpm verify               # = scripts/verify.sh
+pnpm <alias> run deploy   # Workers deploys: `run` is required, `pnpm <alias> deploy` is pnpm's own built-in
 ```
 
 **Node/TypeScript first.** Use Python only where the ecosystem has no real Node equivalent — the raster hydrology for the watershed map (pyflwdir, rasterio). A Python package is still a pnpm package: it has a `package.json` whose scripts call `uv run ...` (e.g. `"verify": "uv run ruff check . && uv run pytest"`), plus `pyproject.toml` and a committed `uv.lock`. That keeps `verify.sh`, CI and the worktree hook language-agnostic.
