@@ -33,12 +33,21 @@ export async function scheduledSync(env: Env, o: Overrides = {}) {
   try {
     const result = await runSync(config, o);
     const errors = result.outcomes.filter((x) => x.status === "error");
-    (errors.length ? console.error : console.log)(
+    // The bridge ran out of shares: an admin has to act, so log it loudly.
+    const short = result.outcomes.filter(
+      (x) => x.status === "insufficient_budget",
+    );
+    (errors.length || short.length ? console.error : console.log)(
       JSON.stringify({
-        sync: errors.length ? "error" : "ok",
+        sync: errors.length
+          ? "error"
+          : short.length
+            ? "insufficient_budget"
+            : "ok",
         since: result.since,
-        datasets: result.outcomes.length,
+        events: result.outcomes.length,
         errors: errors.map(({ packageId, error }) => ({ packageId, error })),
+        insufficientBudget: short.length,
         truncated: result.truncated,
       }),
     );

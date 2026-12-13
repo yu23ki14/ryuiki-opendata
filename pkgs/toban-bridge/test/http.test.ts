@@ -23,6 +23,9 @@ const ENV = {
   TURNKEY_SIGNER_ADDRESS: `0x${"4".repeat(40)}`,
   TURNKEY_API_PUBLIC_KEY: `02${"5".repeat(64)}`,
   TURNKEY_API_PRIVATE_KEY: "6".repeat(64),
+  SHARE_HAT_ID:
+    "0x0000000100020003000000000000000000000000000000000000000000000000",
+  HATS_FRACTION_TOKEN_MODULE_ADDRESS: `0x${"f".repeat(40)}`,
   CRON_SECRET: "cron-secret",
 };
 
@@ -67,25 +70,19 @@ describe("/api/sync", () => {
 });
 
 describe("syncConfig", () => {
-  it("leaves THX off until THX_FROM is set", () => {
-    expect(syncConfig(ENV).thanks).toBeUndefined();
-    const c = syncConfig({
-      ...ENV,
-      THX_FROM: `0x${"c".repeat(40)}`,
-      THX_FROM_HAT_IDS: "7, 0x10",
-      THX_AMOUNT: "0.5",
-      THANKS_TOKEN_ADDRESS: `0x${"d".repeat(40)}`,
+  it("reads the share role and its contract", () => {
+    expect(syncConfig(ENV).chain).toMatchObject({
+      shareHatId: BigInt(ENV.SHARE_HAT_ID),
+      shareModule: ENV.HATS_FRACTION_TOKEN_MODULE_ADDRESS,
     });
-    expect(c.thanks).toMatchObject({
-      fromHatIds: [7n, 16n],
-      amount: 5n * 10n ** 17n,
-    });
+    expect(syncConfig({ ...ENV, SHARE_HAT_ID: "42" }).chain.shareHatId).toBe(
+      42n,
+    );
   });
 
-  it("refuses a half-configured THX", () => {
-    expect(() =>
-      syncConfig({ ...ENV, THX_FROM: `0x${"c".repeat(40)}` }),
-    ).toThrow("THX_FROM_HAT_IDS is not set");
+  it("no longer reads any THX setting", () => {
+    const c = syncConfig({ ...ENV, THX_FROM: `0x${"c".repeat(40)}` });
+    expect(c).not.toHaveProperty("thanks");
   });
 
   it("signs with Turnkey: default API URL, the CLI's :p256 stripped", () => {
@@ -106,6 +103,10 @@ describe("syncConfig", () => {
   });
 
   it.each([
+    "CHAIN_ID",
+    "RPC_URL",
+    "SHARE_HAT_ID",
+    "HATS_FRACTION_TOKEN_MODULE_ADDRESS",
     "TURNKEY_ORGANIZATION_ID",
     "TURNKEY_SIGNER_ADDRESS",
     "TURNKEY_API_PUBLIC_KEY",
@@ -134,23 +135,11 @@ describe("syncConfig", () => {
   });
 
   it("refuses malformed values", () => {
+    expect(() => syncConfig({ ...ENV, SHARE_HAT_ID: "-1" })).toThrow(
+      "SHARE_HAT_ID is not an unsigned integer",
+    );
     expect(() =>
-      syncConfig({
-        ...ENV,
-        THX_FROM: `0x${"c".repeat(40)}`,
-        THX_FROM_HAT_IDS: "-1",
-        THX_AMOUNT: "1",
-        THANKS_TOKEN_ADDRESS: "0x12",
-      }),
-    ).toThrow("is not an unsigned integer");
-    expect(() =>
-      syncConfig({
-        ...ENV,
-        THX_FROM: `0x${"c".repeat(40)}`,
-        THX_FROM_HAT_IDS: "7",
-        THX_AMOUNT: "1",
-        THANKS_TOKEN_ADDRESS: "0x12",
-      }),
-    ).toThrow("THANKS_TOKEN_ADDRESS is not an address");
+      syncConfig({ ...ENV, HATS_FRACTION_TOKEN_MODULE_ADDRESS: "0x12" }),
+    ).toThrow("HATS_FRACTION_TOKEN_MODULE_ADDRESS is not an address");
   });
 });

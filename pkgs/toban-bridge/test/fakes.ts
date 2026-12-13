@@ -1,7 +1,12 @@
 /** In-memory KUKAN, identity and chain for the tests: no network. */
 
 import type { Address, Hex } from "viem";
-import { type Chain, type MintThanks, NotSentError } from "../src/chain";
+import {
+  type Chain,
+  NotSentError,
+  type ShareTransfer,
+  shareTokenId,
+} from "../src/chain";
 import type { Activity, Fetch, KukanPackage } from "../src/kukan";
 
 export const KUKAN = "http://kukan.test";
@@ -9,6 +14,8 @@ export const IDENTITY = "http://identity.test";
 export const TOKEN = "kukan_bridge_token";
 export const LOOKUP_SECRET = "lookup-secret";
 export const ORG = "00000000-0000-4000-8000-000000000001";
+/** The bridge's own KUKAN user (the owner of TOKEN). */
+export const BRIDGE_USER = "bridge-user";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -21,10 +28,17 @@ export class FakeKukan {
   activity: Activity[] = [];
   /** token → user id */
   users = new Map<string, { id: string; name: string }>([
-    [TOKEN, { id: "bridge-user", name: "bridge" }],
+    [TOKEN, { id: BRIDGE_USER, name: "bridge" }],
   ]);
   puts: { id: string; body: Record<string, unknown> }[] = [];
   activityCalls: Record<string, string>[] = [];
+  meCalls = 0;
+  /**
+   * Like KUKAN, every PUT is recorded as a `package.updated` by the caller,
+   * at this time (inside the tests' window), so later runs see the bridge's
+   * own writes in the feed. Null records nothing.
+   */
+  putTimestamp: string | null = "2026-12-12T12:00:00.000Z";
   /** KUKAN's clock: rows written less than 5 s before it are held back (ADR-075). */
   clock?: Date;
   pageSize = 100;
@@ -48,11 +62,23 @@ export class FakeKukan {
       ...p,
     };
     this.packages.set(pkg.id, pkg);
+    this.record(pkg, at, type, "reviewer");
+    return pkg;
+  }
+
+  /** Records a `package.updated` of a dataset by `userId` (the dataset is unchanged). */
+  update(id: string, userId: string, at: string) {
+    const pkg = this.packages.get(id);
+    if (!pkg) throw new Error(`no package ${id}`);
+    this.record(pkg, at, "package.updated", userId);
+  }
+
+  private record(pkg: KukanPackage, at: string, type: string, userId: string) {
     this.activity.push({
       id: `act-${this.activity.length}`,
       timestamp: at,
       type,
-      user: { id: "reviewer", name: "reviewer", displayName: null },
+      user: { id: userId, name: userId, displayName: null },
       package: {
         id: pkg.id,
         name: pkg.name,
@@ -64,7 +90,6 @@ export class FakeKukan {
         ? { id: pkg.ownerOrg, name: "ryuiki-opendata", title: null }
         : null,
     });
-    return pkg;
   }
 
   fetch: Fetch = async (input, init = {}) => {
@@ -74,8 +99,10 @@ export class FakeKukan {
     if (!user) return json(401, { detail: "Unauthorized" });
     const path = url.pathname.replace(/^\/api\/v1/, "");
     const method = init.method ?? "GET";
-    if (method === "GET" && path === "/users/me")
+    if (method === "GET" && path === "/users/me") {
+      this.meCalls += 1;
       return json(200, { ...user, displayName: null });
+    }
     if (method === "GET" && path === "/activity") {
       // ADR-075: `since` or `cursor`, never both; unknown params are ignored.
       const since = url.searchParams.get("since");
@@ -144,6 +171,8 @@ export class FakeKukan {
           groups: (body.groups as { name: string }[]) ?? [],
         };
         this.packages.set(id, next);
+        if (this.putTimestamp)
+          this.record(next, this.putTimestamp, "package.updated", user.id);
         return json(200, next);
       }
     }
@@ -177,26 +206,36 @@ export function router(kukan: FakeKukan, identity: FakeIdentity): Fetch {
 export class FakeChain implements Chain {
   readonly chainId = 84532;
   readonly bridge: Address = `0x${"b".repeat(40)}`;
-  thanks: MintThanks[] = [];
-  /** Make the next mintThanks fail: "not_sent" (simulation) or "unknown". */
+  static readonly HAT_ID = 0x0000000100020003n << 192n;
+  readonly shareTokenId = shareTokenId(FakeChain.HAT_ID, this.bridge);
+  /** The bridge's balance of its share token (the admin's initial supply). */
+  balance = 1_000_000n;
+  transfers: ShareTransfer[] = [];
+  /** Make the next transferShare fail: "not_sent" (simulation) or "unknown". */
   failNext?: "not_sent" | "unknown";
+  /** Make checkTransfer fail (a revert in simulation). */
+  revertCheck = false;
   private n = 0;
 
   private tx(): Hex {
     this.n += 1;
     return `0x${this.n.toString(16).padStart(64, "0")}`;
   }
-  /** Make checkThanks fail (a revert in simulation). */
-  revertCheck = false;
-  async checkThanks(_m: MintThanks) {
-    if (this.revertCheck) throw new NotSentError("mint allowance exceeded");
+  async shareBalance() {
+    return this.balance;
   }
-  async mintThanks(m: MintThanks) {
+  async checkTransfer(_t: ShareTransfer) {
+    if (this.revertCheck)
+      throw new NotSentError("ERC1155: transfer to non-ERC1155Receiver");
+  }
+  async transferShare(t: ShareTransfer) {
     const fail = this.failNext;
     this.failNext = undefined;
-    if (fail === "not_sent") throw new NotSentError("mint allowance exceeded");
+    if (fail === "not_sent")
+      throw new NotSentError("No policies evaluated to outcome: Allow");
     if (fail === "unknown") throw new Error("timeout waiting for receipt");
-    this.thanks.push(m);
+    this.transfers.push(t);
+    this.balance -= t.amount;
     return this.tx();
   }
 }

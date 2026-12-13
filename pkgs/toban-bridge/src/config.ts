@@ -1,10 +1,12 @@
 /**
- * Settings from the environment. What #45 has not decided yet — which chain
- * and workspace (CHAIN_ID, contract addresses) and whose
- * allowance the per-dataset THX comes from (THX_*) — is only ever read here.
+ * Settings from the environment. What depends on the chain and the Toban
+ * workspace — CHAIN_ID, RPC_URL, the role whose shares the bridge hands out
+ * (SHARE_HAT_ID) and its contract (HATS_FRACTION_TOKEN_MODULE_ADDRESS) — is
+ * only ever read here. How many shares each contribution earns is not a
+ * setting: it is in `src/share-amounts.ts`.
  */
 
-import { type Address, parseUnits } from "viem";
+import type { Address } from "viem";
 import type { TurnkeyConfig } from "./signer/turnkey";
 
 export type Env = Record<string, string | undefined>;
@@ -25,16 +27,6 @@ export type ConnectConfig = {
   verifierIssuer: string;
 };
 
-export type ThanksConfig = {
-  tokenAddress: Address;
-  /** Whose mint allowance the THX uses (they `approveMint` the bridge's wallet). */
-  from: Address;
-  /** Hats of `from` passed as `relatedRoles` (they set its mintable amount). */
-  fromHatIds: bigint[];
-  /** In the token's base units (THX has 18 decimals; THX_AMOUNT is in whole THX). */
-  amount: bigint;
-};
-
 export type SyncConfig = {
   kukan: KukanConfig & { token: string; ownerOrg?: string };
   identity: { url: string; lookupSecret: string };
@@ -43,9 +35,11 @@ export type SyncConfig = {
     rpcUrl: string;
     /** Writes are signed by this Turnkey wallet; reads and simulations use `rpcUrl`. */
     signer: TurnkeyConfig;
+    /** The workspace's HatsFractionTokenModule (the role shares, ERC-1155). */
+    shareModule: Address;
+    /** The role ("データ管理者") the bridge wears and hands out shares of. */
+    shareHatId: bigint;
   };
-  /** Undefined → no THX, only the credit (#45 item 4 is undecided). */
-  thanks?: ThanksConfig;
   lookbackHours: number;
 };
 
@@ -54,8 +48,6 @@ export class ConfigError extends Error {}
 export const DEFAULT_VERIFIER_ISSUER = "kukan-toban-bridge";
 export const DEFAULT_LOOKBACK_HOURS = 168;
 export const DEFAULT_TURNKEY_API_BASE_URL = "https://api.turnkey.com";
-/** ThanksToken is an OpenZeppelin ERC20 with the default decimals. */
-export const THX_DECIMALS = 18;
 
 function need(env: Env, key: string): string {
   const v = env[key]?.trim();
@@ -92,26 +84,6 @@ export function connectConfig(env: Env): ConnectConfig {
     tobanAppUrl: need(env, "TOBAN_APP_URL").replace(/\/+$/, ""),
     verifierPrivateKey: pem(need(env, "VERIFIER_PRIVATE_KEY")),
     verifierIssuer: env.VERIFIER_ISSUER?.trim() || DEFAULT_VERIFIER_ISSUER,
-  };
-}
-
-function thanks(env: Env): ThanksConfig | undefined {
-  if (!env.THX_FROM?.trim()) return undefined;
-  const fromHatIds = need(env, "THX_FROM_HAT_IDS")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map((s) => uint({ v: s }, "v"));
-  const raw = need(env, "THX_AMOUNT");
-  if (!/^\d+(\.\d{1,18})?$/.test(raw))
-    throw new ConfigError("THX_AMOUNT is not a decimal number of THX");
-  const amount = parseUnits(raw, THX_DECIMALS);
-  if (amount === 0n) throw new ConfigError("THX_AMOUNT must be > 0");
-  return {
-    tokenAddress: address(env, "THANKS_TOKEN_ADDRESS"),
-    from: address(env, "THX_FROM"),
-    fromHatIds,
-    amount,
   };
 }
 
@@ -167,8 +139,9 @@ export function syncConfig(env: Env): SyncConfig {
       chainId,
       rpcUrl: need(env, "RPC_URL"),
       signer: turnkey(env),
+      shareModule: address(env, "HATS_FRACTION_TOKEN_MODULE_ADDRESS"),
+      shareHatId: uint(env, "SHARE_HAT_ID"),
     },
-    thanks: thanks(env),
     lookbackHours,
   };
 }

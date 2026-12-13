@@ -27,7 +27,7 @@ function page(status: number, message?: string): Response {
 <style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;line-height:1.7}input{width:100%;padding:.5rem;font:inherit}button{margin-top:1rem;padding:.5rem 1.5rem;font:inherit}.error{color:#b00020}</style></head>
 <body>
 <h1>KUKAN のアカウントを Toban のウォレットとつなぐ</h1>
-<p>流域オープンデータカタログ（KUKAN）で登録したデータが公開されると、つないだウォレットに Toban のロールと感謝（THX）が届きます。</p>
+<p>流域オープンデータカタログ（KUKAN）で登録したデータが公開されたときや、公開済みのデータを直したときに、つないだウォレットに Toban の「データ管理者」ロールのシェアが届きます。</p>
 <ol>
 <li>KUKAN の「API トークン」の画面で、有効期限の短いトークンを作ります。</li>
 <li>下に貼って「次へ」を押すと、Toban の画面に移ります。そこでウォレットで署名すると、つながります。</li>

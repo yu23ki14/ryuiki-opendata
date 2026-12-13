@@ -52,8 +52,8 @@ describe("turnkey/policy.json", () => {
     expect(selectors).not.toContain(
       toFunctionSelector("mintHat(uint256,address,uint256)"),
     );
-    // ThanksToken.mintFrom(from, to, value, RelatedRole[], data): refused by
-    // Turnkey until #66 replaces the THX with share transfers.
+    // ThanksToken.mintFrom(from, to, value, RelatedRole[], data): the bridge
+    // sends no THX since #66.
     expect(selectors).not.toContain(
       toFunctionSelector(
         "mintFrom(address,address,uint256,(uint256,address)[],bytes)",

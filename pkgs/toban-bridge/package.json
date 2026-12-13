@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "KUKAN と Toban のブリッジ（KUKAN ユーザーとウォレットの対応付け、公開されたデータセットへの THX とクレジット。Cloudflare Workers + Cron Triggers）",
+  "description": "KUKAN と Toban のブリッジ（KUKAN ユーザーとウォレットの対応付け、データセットの公開・更新へのロールシェアとクレジット。Cloudflare Workers + Cron Triggers）",
   "license": "MPL-2.0",
   "scripts": {
     "dev": "cf dev --port 5177",

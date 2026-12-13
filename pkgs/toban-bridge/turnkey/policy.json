@@ -36,8 +36,8 @@
         "  0xf242432a = safeTransferFrom(address,address,uint256,uint256,bytes)",
         "An admin puts a role hat on the bridge's own wallet; the bridge only",
         "transfers that role's shares (ERC-1155) to contributors (#66). It mints",
-        "no hats (mintHat 0x6a0ff8a1 is not allowed) and, until #66 replaces it,",
-        "the THX path (ThanksToken.mintFrom 0x40062e89) is refused here.",
+        "no hats (mintHat 0x6a0ff8a1 is not allowed) and sends no THX",
+        "(ThanksToken.mintFrom 0x40062e89 is not allowed; #66 removed it).",
         "",
         "activity.type == SIGN_TRANSACTION_V2: `eth.tx.*` exists only when the",
         "enclave parses a transaction; raw-payload signing shows a bare hash, so",
@@ -48,8 +48,9 @@
         "If a selector changes, update this file and the ABI in src/chain.ts."
       ],
       "_gaps": [
-        "`eth.tx.to` is not pinned yet: once the role-share contract is known",
-        "(#66), add `eth.tx.to == '<address>'` to the condition.",
+        "`eth.tx.to` is not pinned yet: once the workspace's",
+        "HatsFractionTokenModule is known (HATS_FRACTION_TOKEN_MODULE_ADDRESS),",
+        "add `eth.tx.to == '<address>'` to the condition (#66).",
         "No rate limit: Turnkey's policy language has none."
       ],
       "parameters": {
