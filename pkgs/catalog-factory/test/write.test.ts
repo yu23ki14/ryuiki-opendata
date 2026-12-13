@@ -687,6 +687,110 @@ describe("registering a draft", () => {
     }
   });
 
+  it("admin-overlap over two systems stops at level 1 and says max_level does not go deeper", async () => {
+    const call = await connect(ALICE);
+    await call("create_or_update_draft", draftInput("ws-two-systems"));
+    const poly = (w: number, s: number, e: number, n: number) => ({
+      type: "Feature",
+      properties: {},
+      geometry: { type: "Polygon", coordinates: [rect(w, s, e, n)] },
+    });
+    const geojson = {
+      type: "FeatureCollection",
+      features: [
+        poly(139.16, 35.59, 139.2, 35.62), // 830307-5
+        poly(139.46, 35.36, 139.5, 35.39), // 140013-5
+      ],
+    };
+    const r = await call("tag_watersheds", {
+      name: "ws-two-systems",
+      tagging: "admin-overlap",
+      geojson,
+      max_level: 2,
+    });
+    expect(r.isError, JSON.stringify(r.body)).toBe(false);
+    expect(r.body.watershed_ids).toEqual(["140013", "830307"]);
+    expect(JSON.stringify(r.body.warnings)).toContain("max_level は上限");
+    // max_level 1 asks for level 1 only: nothing to explain.
+    const one = await call("tag_watersheds", {
+      name: "ws-two-systems",
+      tagging: "admin-overlap",
+      geojson,
+      max_level: 1,
+    });
+    expect(JSON.stringify(one.body.warnings)).not.toContain("max_level");
+  });
+
+  it("tag_watersheds says to pass GeoJSON when given a CSV resource", async () => {
+    const call = await connect(ALICE);
+    await call("create_or_update_draft", draftInput("ws-csv"));
+    const id = await upload(call, "ws-csv", "data", "t.csv", "a,b\n1,2\n");
+    const r = await call("tag_watersheds", {
+      name: "ws-csv",
+      tagging: "admin-overlap",
+      resource_id: id,
+    });
+    expect(r.body.error).toBe("not_geojson");
+    expect(String(r.body.message)).toContain("GeoJSON");
+    expect(String(r.body.message)).toContain("CSV");
+    // A resource without a format: KUKAN's 415 gives the same answer.
+    kukan.resources.get(id)!.format = null;
+    kukan.jsonFailure = 415;
+    const k = await call("tag_watersheds", {
+      name: "ws-csv",
+      tagging: "admin-overlap",
+      resource_id: id,
+    });
+    expect(k.body.error).toBe("not_geojson");
+  });
+
+  it("a large GeoJSON with empty geometries is tagged (the grid skips them)", async () => {
+    const call = await connect(ALICE);
+    await call("create_or_update_draft", draftInput("ws-empty-parts"));
+    // Enough polygons to be put on the grid, in 830307-5 (as the large test), plus empty parts.
+    const features: unknown[] = [];
+    const d = 0.0004;
+    for (let i = 0; i < 40; i++)
+      for (let j = 0; j < 40; j++) {
+        const ring: number[][] = [];
+        const w = 139.152 + i * d;
+        const s = 35.585 + j * d;
+        for (let k = 0; k < 20; k++) ring.push([w + (d * k) / 20, s]);
+        for (let k = 0; k < 20; k++) ring.push([w + d, s + (d * k) / 20]);
+        for (let k = 0; k < 20; k++) ring.push([w + d - (d * k) / 20, s + d]);
+        for (let k = 0; k < 20; k++) ring.push([w, s + d - (d * k) / 20]);
+        ring.push(ring[0]);
+        features.push({
+          type: "Feature",
+          properties: {},
+          geometry: { type: "Polygon", coordinates: [ring] },
+        });
+      }
+    for (const geometry of [
+      { type: "LineString", coordinates: [] },
+      { type: "MultiLineString", coordinates: [[]] },
+      { type: "Polygon", coordinates: [[]] },
+      { type: "MultiPolygon", coordinates: [[]] },
+      null,
+    ])
+      features.push({ type: "Feature", properties: {}, geometry });
+    const id = await upload(
+      call,
+      "ws-empty-parts",
+      "data",
+      "d.geojson",
+      JSON.stringify({ type: "FeatureCollection", features }),
+    );
+    const r = await call("tag_watersheds", {
+      name: "ws-empty-parts",
+      tagging: "admin-overlap",
+      resource_id: id,
+    });
+    expect(r.isError, JSON.stringify(r.body)).toBe(false);
+    expect(r.body.watershed_ids).toEqual(["830307", "830307-5"]);
+    expect(r.body.simplified_m).toBeGreaterThan(0);
+  });
+
   it("warns when a published dataset has the same source_url", async () => {
     kukan.addPackage({
       name: "sagami-dams-old",

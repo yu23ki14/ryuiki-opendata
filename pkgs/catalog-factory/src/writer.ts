@@ -391,7 +391,13 @@ export class Writer {
       ]);
       let geometry: unknown = input.geojson;
       if (input.resource_id) {
-        this.resourceOf(draft, input.resource_id);
+        const r = this.resourceOf(draft, input.resource_id);
+        if (r.format && !/^(geo)?json$/i.test(r.format))
+          refuse(
+            400,
+            "not_geojson",
+            `resource_id には GeoJSON のリソースを渡す（このリソースは ${r.format}）。表のデータなら、範囲を表す GeoJSON（点や市町村の面）をアップロードして渡すか、geojson で渡す`,
+          );
         geometry = await this.kukan.resourceJson(input.resource_id);
       }
       let fp: Footprint;
@@ -400,7 +406,13 @@ export class Writer {
       } catch (e) {
         if (e instanceof GeometryError)
           return refuse(400, "bad_request", `GeoJSON を読めない：${e.message}`);
-        throw e;
+        // Anything else is a bug here, but the caller can still go on with a
+        // smaller extent: say so instead of a bare TypeError.
+        return refuse(
+          422,
+          "unprocessable_geojson",
+          `GeoJSON をまとめる途中で失敗した（${e instanceof Error ? e.message : String(e)}）。範囲を表す小さな GeoJSON（流域や市町村の境界など）を geojson で渡す`,
+        );
       }
       const tags =
         input.tagging === "clip"
@@ -663,6 +675,11 @@ export class Writer {
       const inside = s.keep;
       if (level === 1 && inside.length > 1) {
         ids = inside.map((h) => h.id).sort();
+        if (o.maxLevel > 1)
+          warnings.push({
+            field: "watershed_ids",
+            message: `データが第1階層の ${ids.join("・")} にまたがるので、第1階層だけを付けた。max_level は上限で、深くする指定ではない。小流域まで付けたいときは、データを流域ごとに分けるか、流域で切り出して clip で付ける`,
+          });
         break;
       }
       if (inside.length !== 1) break;
