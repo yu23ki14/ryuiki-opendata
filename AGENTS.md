@@ -24,6 +24,7 @@ Rules that must hold are enforced by hooks/scripts, not just by this text. When 
 | Biome on commit                                                                                        | Lefthook (`lefthook.yaml`)                          |
 | Never push to a branch whose PR is merged/closed (start a new branch from `origin/main`)               | Lefthook pre-push → `scripts/check-pr-open.sh`      |
 | Same `scripts/verify.sh` on every PR, and `--all` on every push to `main`                              | GitHub Actions `check.yml`                          |
+| Merging to `main` deploys every product whose code changed, after its verify                           | GitHub Actions `deploy.yml` (see Deploy below)      |
 | Every workspace package is registered (AGENTS.md, CLAUDE.md, root alias, a check script, listed below) | `scripts/verify.sh` structure check                 |
 
 ### 1. Start in a worktree
@@ -78,6 +79,14 @@ When an agent makes a mistake, fix the environment so it cannot recur.
 Stop and ask when: the same check fails 3 times for different reasons, the fix needs a spec/licence decision for repo code or repo-built data, data would be published, or the change grows beyond the issue's scope.
 
 Changing or deleting a DNS record (zone ryuiki.org) is done or approved by a human, even when the task says to move a domain: report the exact `cf dns records ...` command and the record's current content, and never skip `cf`'s confirmation with `--force` (the resolver.ryuiki.org switch did, 2026-12-13).
+
+## Deploy (Cloudflare Workers)
+
+- Every push to `main` runs `.github/workflows/deploy.yml`: `scripts/deploy-plan.sh` picks the packages with a `deploy` script that `scripts/verify.sh --affected` reports for the pushed range (changed packages plus their dependents, so a `watershed-api` change also redeploys `catalog-factory`; Markdown and root-only changes deploy nothing). A change to `pnpm-lock.yaml`, `pnpm-workspace.yaml`, the root `package.json` or `.nvmrc` deploys every product. Each product is its own job (one failure does not stop the others; one deploy per Worker at a time): its `verify`, then `pnpm <alias> run deploy`. Merging a PR is therefore the human decision to publish what it changes (v0 IDs, data, the factory): agents still never merge.
+- Redeploy everything: `gh workflow run deploy.yml -f deploy_all=true` (or Actions → Deploy → Run workflow).
+- GitHub environment `production` (deploys from `main` only; add required reviewers there to gate deploys): secret `CLOUDFLARE_API_TOKEN`, secret `MAPTILER_KEY` (map-preview's build-time key), variable `CLOUDFLARE_ACCOUNT_ID`, optional variable `SYNC_SCHEDULE` (toban-bridge's Cron; unset = `*/15 * * * *`). Worker secrets stay on the Workers and survive deploys: never put them in GitHub.
+- `CLOUDFLARE_API_TOKEN` is the user API token "ryuiki-opendata GitHub Actions deploy": Account → Workers Editor (deploy existing Workers; cannot create or delete them) on the ryuiki account, Zone → Workers Routes Write + Zone Read on `ryuiki.org` (`cf deploy` re-applies each Worker's custom domain). It expires 2027-12-13. Rotate it before then: create a token with the same name, scopes and a new expiry (`cf user tokens create --policies ...`, or the dashboard: My Profile → API Tokens), pipe it into `gh secret set CLOUDFLARE_API_TOKEN --env production --repo yu23ki14/ryuiki-opendata` without printing it, re-run the workflow, then delete the old token.
+- In CI `cf deploy` stops if a Worker was last changed in the dashboard or through the API (it prompts locally); deploy it once by hand to take it back. Manual deploys stay `pnpm <alias> run deploy` (profile `ryuiki-od`).
 
 ## Data and licenses
 

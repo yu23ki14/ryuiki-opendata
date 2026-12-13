@@ -47,6 +47,8 @@ The test KUKAN is disposable and may hold v0 IDs. In a KUKAN checkout (v0.51.1):
 
 ## Deploy
 
+- **CI**: merging to `main` deploys this Worker when its code or `@ryuiki/watershed-api` changes (`.github/workflows/deploy.yml`; root `AGENTS.md` > Deploy). It deploys `cloudflare.config.ts` as is, so observability stays off.
+
 Production: `https://od-factory.ryuiki.org`, a Workers Custom Domain on the Worker `ryuiki-catalog-factory` (since 2026-12-13). Links and plugin manifests use this domain. The Worker is on the ryuiki Cloudflare account (`cf` auth profile `ryuiki-od`; the account also runs Toban's Workers and `ryuiki-toban-bridge`, do not touch them), on **Workers Paid**. `workersDev` is off, so the domain is the only public entry and the zone's rate limit covers it. Deploying publishes the v0 IDs and the factory: a human decides that.
 
 - **Deploy**: `pnpm catalog-factory run deploy`. `cloudflare.config.ts` holds everything: `domains`, `limits.cpuMs` 30 s CPU (the Paid default; workerd has no wall-clock cap for HTTP requests, and `tag_watersheds` starts no level after its 15 s wall-clock budget), and the plain vars (`KUKAN_URL` = the test KUKAN `https://catalog.ryuiki.org`; never the production KUKAN while IDs are v0). No secret: tokens come with each request. The presigned upload URLs KUKAN returns must be reachable by agents (they PUT to them directly).
