@@ -21,7 +21,7 @@ export default defineConfig({
     domains: ["od-factory.ryuiki.org"],
     workersDev: false,
     // tag_watersheds starts no level after TAG_TIME_BUDGET_MS (15 s wall);
-    // 30 s CPU (the Paid default; Vercel's maxDuration is 30 s wall clock).
+    // 30 s CPU (the Paid default).
     limits: { cpuMs: 30_000 },
     observability: { enabled: false },
     env: {

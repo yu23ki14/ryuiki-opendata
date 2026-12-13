@@ -1,6 +1,6 @@
 /**
  * Cloudflare Workers entry (`cloudflare.config.ts`). The attribute files are
- * inlined as text, as in the Vercel bundle, so the Worker reads nothing from
+ * inlined as text, so the Worker reads nothing from
  * disk. Settings come from the Worker's `env` (plain vars), not process.env.
  *
  * Never log request URLs here: `/mcp/<token>` carries a credential (and the
@@ -66,7 +66,7 @@ export function factoryFor(env: Env): Factory {
   return shared.factory;
 }
 
-/** The landing page (Vercel serves `public/` as static files). */
+/** The landing page (`public/index.html`). */
 function page(request: Request): Response | undefined {
   const { pathname } = new URL(request.url);
   if (pathname !== "/" && pathname !== "/index.html") return undefined;

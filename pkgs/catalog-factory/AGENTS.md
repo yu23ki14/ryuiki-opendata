@@ -4,7 +4,7 @@ The KUKAN registration factory (plan: `docs/catalog-factory-plan.md`, issues #31
 
 ## Stack
 
-Node 24 + TypeScript (strict), Vercel Functions via the Build Output API (esbuild bundle, same as `pkgs/watershed-api`) in production; a Cloudflare Workers build of the same code (`cloudflare.config.ts`, `src/worker.ts`) is kept alongside but does not serve production (see Deploy). `@modelcontextprotocol/sdk` + `zod`, `hyparquet` + `hyparquet-compressors` (ZSTD) read the released GeoParquet by HTTP Range. Watershed attributes, ID rules and the Node adapter come from `@ryuiki/watershed-api` (workspace dependency: a change there re-runs this package's verify). Tests: Vitest.
+Node 24 + TypeScript (strict), deployed as a Cloudflare Worker (`cloudflare.config.ts`, `src/worker.ts`, built by `cf` / Wrangler); local dev runs the same routes in Node (`scripts/serve.ts`). `@modelcontextprotocol/sdk` + `zod`, `hyparquet` + `hyparquet-compressors` (ZSTD) read the released GeoParquet by HTTP Range. Watershed attributes, ID rules and the Node adapter come from `@ryuiki/watershed-api` (workspace dependency: a change there re-runs this package's verify). Tests: Vitest.
 
 ## Commands (from the repo root)
 
@@ -12,11 +12,10 @@ Node 24 + TypeScript (strict), Vercel Functions via the Build Output API (esbuil
 pnpm catalog-factory dev        # http://localhost:5176/mcp, /mcp/<token>, /geometry/<id>.geojson
 pnpm catalog-factory typecheck
 pnpm catalog-factory test       # Vitest, no network (test/fixtures/watersheds-sample.parquet)
-pnpm catalog-factory build      # .vercel/output/: functions/api/factory.func, static/, config.json
-pnpm catalog-factory verify     # typecheck + test + build + scripts/check-build.mjs (runs the built function behind config.json's routes) + cf build + scripts/check-worker.mjs (runs the Worker bundle in local workerd, no network)
+pnpm catalog-factory verify     # typecheck + test + cf build + scripts/check-worker.mjs (runs the Worker bundle in local workerd, no network)
 pnpm catalog-factory dev:worker # the Worker in local workerd: http://localhost:5178
-pnpm catalog-factory deploy:worker:dry   # bundle size, no login
-pnpm catalog-factory deploy:worker       # cf deploy (see Deploy > Cloudflare Workers)
+pnpm catalog-factory run deploy:dry   # bundle size, no login
+pnpm catalog-factory run deploy       # cf deploy to production (see Deploy); `run` is required, `pnpm <alias> deploy` is pnpm's own built-in
 ```
 
 `WATERSHED_PARQUET=<URL or local file>` replaces the release parquet (`gh release download <tag> -p watersheds.parquet` for offline work). `KUKAN_URL` (e.g. `http://localhost:3000`) and `KUKAN_ORG` (default `ryuiki-opendata`) say where the write tools write; without `KUKAN_URL` they answer 503 `no_kukan`. `TAG_MIN_OVERLAP_RATIO` (default 0.01) and `TAG_MIN_OVERLAP_M2` (default 100) set when `tag_watersheds` treats a unit as only touching the data.
@@ -30,7 +29,7 @@ pnpm catalog-factory deploy:worker       # cf deploy (see Deploy > Cloudflare Wo
 - `src/writer.ts` — `Writer`: KUKAN's `PUT /packages/{id}` also updates _active_ packages (as a full replacement), so every PUT re-reads the draft right before it and sends the whole body (name, title, notes, licenseId, ownerOrg, extras). Any org editor may update another contributor's factory draft (KUKAN's draft access); `creatorUserId` stays the first author. Every write first refuses a published package of that name (409 `published`) or a draft without `extras.factory` (409 `not_factory_draft`). `ownerOrg` and `factory` are set by the server, `licenseId` by the agent (`license_id`, default `CC-BY-4.0`, kept on later updates); `watershed_ids`/`watershed_id_version`/`watershed_tagging`/`clip_watershed_ids` only by `tag_watersheds`. KUKAN sets `creatorUserId` from the caller's token. Resources carry `extras.factory_role` (`data` / `processing_record`).
 - `tag_watersheds`: every call replaces all the tags (never merges), so the same call is idempotent. `clip` must name every clip unit in `watershed_ids` (array; one string still accepted, as is the old `watershed_id`; other taggings must not) → the union of those units + ancestors, never computed from the extent; the IDs must exist and share one version, the data must touch them, and vertices > `CLIP_TOLERANCE_M` (+ the tile outline's tolerance) outside their union are a warning; the IDs go to `extras.clip_watershed_ids` (`validate_draft` errors without it). `point`/`admin-overlap`: level by level while exactly one unit holds the data (several level-1 systems → all of them), dropping units that share < 1 % of the data's area or < 100 m² except the one sharing most, and never units a point or line touches (watershed-api's `overlaps`; `TAG_MIN_OVERLAP_RATIO`/`TAG_MIN_OVERLAP_M2` override), reported as `excluded`; `max_level` caps the depth (a point gets the deepest unit otherwise, wrong for a municipal table); past `TAG_TIME_BUDGET_MS` the call is refused (504 `timeout`, nothing written) so tags never depend on the clock. Large data (KUKAN serves `/json` up to 32 MB; on 413/5xx the writer reads `/download` without following redirects, one 12 s timeout for both, ≤ 64 MB streamed; a 3xx is 400 `external_resource`; coordinates outside lon/lat ranges are 400) first goes through `src/footprint.ts`: ≤ `FOOTPRINT_MAX_VERTICES` vertices, polygons rasterized into disjoint rectangles, points snapped, lines simplified (`simplified_m` = cell size; a 14 MB 小地域-like file took ~1 s against the real release). Uses watershed-api's `intersect`/`overlaps`/`geometry` (PMTiles).
 - `src/geometry.ts` — `GeometryReader`: finds the row group whose `bbox` statistics contain the unit's outlet (from `watershed_ids.csv`), reads its `watershed_id` chunk, then the one row. `areaKm2` uses pyflwdir's sphere (R = 6,371,000 m), so it equals `area_km2` for the cell outlines.
-- `src/factory.ts` — `Factory`: `geometryInfo` (tool body: `geojson_url`, the parquet URL, `clip_geometry`, `clip_credit`), `geometryFeature` (the GeoJSON). `src/http.ts` routes; `src/setup.ts` wires the release and reads the settings from an env object (runs in Node and workerd); `src/load.ts` adds the Node defaults (local parquet files, process.env); `src/vercel/functions.ts` is the Vercel bundle entry, `src/worker.ts` the Worker entry (it must not import `src/load.ts`: hyparquet's workerd build has no `asyncBufferFromFile`).
+- `src/factory.ts` — `Factory`: `geometryInfo` (tool body: `geojson_url`, the parquet URL, `clip_geometry`, `clip_credit`), `geometryFeature` (the GeoJSON). `src/http.ts` routes; `src/setup.ts` wires the release and reads the settings from an env object (runs in Node and workerd); `src/load.ts` adds the Node defaults (local parquet files, process.env); `src/worker.ts` is the Worker entry (it must not import `src/load.ts`: hyparquet's workerd build has no `asyncBufferFromFile`).
 - The outlet assumption holds for every unit of `watersheds-japan-v0-2026-12-01` (24,551/24,551 outlets inside their row group's bbox, checked 2026-12-01). When the pin moves, re-check it; a miss shows up as 500 `data_mismatch`.
 - The parquet is the one in the release `pkgs/watershed-api/release.json` pins (same run as its PMTiles and the committed CSV). Bump that pin and both servers move together.
 - `test/fixtures/watersheds-sample.parquet` — 15 rows cut from the release by `test/fixtures/make_fixture.py` (row group 0 is a false candidate on purpose). Committed by a `.gitignore` exception; regenerate it instead of editing.
@@ -48,41 +47,28 @@ The test KUKAN is disposable and may hold v0 IDs. In a KUKAN checkout (v0.51.1):
 
 ## Deploy
 
-### Vercel (production)
+Production: `https://od-factory.ryuiki.org`, a Workers Custom Domain on the Worker `ryuiki-catalog-factory` (since 2026-12-13). Links and plugin manifests use this domain. The Worker is on the ryuiki Cloudflare account (`cf` auth profile `ryuiki-od`; the account also runs Toban's Workers and `ryuiki-toban-bridge`, do not touch them), on **Workers Paid**. `workersDev` is off, so the domain is the only public entry and the zone's rate limit covers it. Deploying publishes the v0 IDs and the factory: a human decides that.
 
-Production: `https://od-factory.ryuiki.org` (custom domain on the Vercel project). Links and plugin manifests use this domain, never `*.vercel.app`.
+- **Deploy**: `pnpm catalog-factory run deploy`. `cloudflare.config.ts` holds everything: `domains`, `limits.cpuMs` 30 s CPU (the Paid default; workerd has no wall-clock cap for HTTP requests, and `tag_watersheds` starts no level after its 15 s wall-clock budget), and the plain vars (`KUKAN_URL` = the test KUKAN `https://catalog.ryuiki.org`; never the production KUKAN while IDs are v0). No secret: tokens come with each request. The presigned upload URLs KUKAN returns must be reachable by agents (they PUT to them directly).
+- **Bundle**: the attribute CSVs and `public/index.html` are inlined (`with { type: "text" }`; ~830 KiB gzip), and the CSV index is built in the global scope (Worker startup ~200 ms), not per request.
+- **Rollback**: redeploy a previous Worker version — `cf workers versions list --worker ryuiki-catalog-factory`, then `cf workers deployments create` with that version at 100 % (or the dashboard's Deployments tab). The domain stays attached.
+- **Rate limit**: the ryuiki.org zone's `http_ratelimit` rule "catalog-factory: per-IP rate limit…" blocks with 429 for 10 s (mitigation timeout) when an IP (per colo) sends more than 20 requests in 10 s to `od-factory.ryuiki.org` `/mcp*` or `/geometry*`. The zone is on the Free plan, which allows one rule with a 10 s period only (an average of 120 / 60 s). Checked live 2026-12-13: 429 from the 21st request.
+- **DNS**: deleting a DNS record is refused to agents by the permission system; ask a human.
+- **Not yet checked in workerd**: a real write (`tag_watersheds` point and clip, `validate_draft`) with a contributor's token — the PMTiles path through watershed-api's `FetchSource`, which `scripts/check-worker.mjs` does not run. Check it with the first real registration and roll back if it fails.
 
-A separate Vercel project: Root Directory `pkgs/catalog-factory`, "Include files outside the root directory" on (the bundle inlines `../../data/watersheds/japan`), Framework Other, Node 24; `vercel.json` runs `pnpm build` and Vercel deploys `.vercel/output/` as-is. Tokens come with each request; set `KUKAN_URL` (and `KUKAN_ORG` if not `ryuiki-opendata`) to the test KUKAN (`https://catalog.ryuiki.org`), which must be reachable from Vercel; no secret is needed. The presigned upload URLs KUKAN returns must be reachable by agents (they PUT to them directly). Never point it at the production KUKAN while IDs are v0.
+CPU per request (5 runs each, 2026-12-13; it does not fit Workers Free's 10 ms, hence Paid):
 
-After the first deploy, in the project's Firewall add a **Rate limit** custom rule: If Request Path starts with `/mcp` or `/geometry`, Fixed window 60 s, 120 requests, keyed by IP, action Too Many Requests (429). Vercel's request logs may keep the `/mcp/<token>` path: that is why tokens must expire. Deploying publishes the v0 IDs and the factory: a human decides that.
+| Request                                                                                             | CPU ms                               |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| MCP `initialize`, `tools/list`, `read_guide`, `get_watershed_geometry`, write tools without a token | 1–10 (first request after deploy 20) |
+| `GET /geometry/010001.geojson` (11 km², 21 KB)                                                      | 23–79                                |
+| `GET /geometry/830307.geojson` (相模川, 300 KB)                                                     | 158–177                              |
+| `GET /geometry/830303.geojson` (利根川, 1.1 MB)                                                     | 732–968                              |
+| `tag_watersheds`                                                                                    | not measured yet (needs a token)     |
 
-### Cloudflare Workers (production since 2026-12-13)
+Parquet decoding (ZSTD + WKB) and GeoJSON output dominate.
 
-Worker `ryuiki-catalog-factory` on the ryuiki Cloudflare account (`cf` auth profile `ryuiki-od`; the account also runs Toban's Workers and `ryuiki-toban-bridge`, do not touch them). The account is on **Workers Paid** (2026-12-13); `limits.cpuMs` is 30 s CPU (the Paid default, chosen to match Vercel's 30 s wall-clock `maxDuration`; workerd has no wall-clock cap for HTTP requests, and `tag_watersheds` starts no level after its 15 s wall-clock budget). `cloudflare.config.ts` has `domains: ["od-factory.ryuiki.org"]` and `workersDev: false` (one public entry, behind the zone's rate limit). Plain vars in `cloudflare.config.ts` (`KUKAN_URL` = the test KUKAN); no secret. The attribute CSVs and `public/index.html` are inlined (`with { type: "text" }`; ~830 KiB gzip), and the CSV index is built in the global scope (Worker startup ~200 ms), not per request.
-
-**Production since 2026-12-13**: the Vercel CNAME (`9832b97c121351ef.vercel-dns-016.com`, DNS only) was deleted by a human and `pnpm catalog-factory run deploy:worker` attached `od-factory.ryuiki.org` as a Workers Custom Domain (it answers with `cf-ray`, no `x-vercel-id`; MCP `initialize` / `tools/list` 200, `/geometry/010001` and `/geometry/830307` 200 with the same sizes as before, the rate limit answers 429 from the 21st request in 10 s). Deploy with `pnpm catalog-factory run deploy:worker` (`run` is required: `pnpm <alias> deploy` is pnpm's own built-in). Deleting a DNS record is refused to agents by the permission system: ask a human to run it.
-
-**Not yet checked in workerd**: a real write (`tag_watersheds` point and clip, `validate_draft`) with a contributor's token — the PMTiles path. Check it with the first real registration and roll back if it fails.
-
-**Rollback**: delete the Worker's custom domain (dashboard → Worker → Domains & Routes, or the Workers domains API), then recreate the CNAME `od-factory` → `9832b97c121351ef.vercel-dns-016.com`, proxied off; the Vercel project still holds the domain (keep it until the Workers build has served real writes). To stay on Vercel for good, also remove `domains` from `cloudflare.config.ts` and its assertion in `test/worker.test.ts`, or the next deploy re-attaches it.
-
-**Rate limit**: the zone's `http_ratelimit` rule "catalog-factory: per-IP rate limit…" blocks with 429 for 10 s (mitigation timeout) when an IP (per colo) sends more than 20 requests in 10 s to `od-factory.ryuiki.org` `/mcp*` or `/geometry*`. The zone is on the Free plan, which allows one rule with a 10 s period only, so it is the same average as Vercel's 120 / 60 s but not the same window. Checked live 2026-12-13.
-
-It answers the same as production for every token-less request (checked 2026-12-13, status and body identical: `initialize`, `tools/list`, `read_guide`, `get_watershed_geometry`, write tools without a token, `GET /mcp`, `/geometry/<id>.geojson` for 010001, 830307 and 830303, a 404, `/`). It could not run on Workers Free (10 ms CPU per request), hence Paid. Measured CPU per request (5 runs each, 2026-12-13):
-
-| Request                                                                                             | CPU ms                                       |
-| --------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| MCP `initialize`, `tools/list`, `read_guide`, `get_watershed_geometry`, write tools without a token | 1–10 (first request after deploy 20)         |
-| `GET /geometry/010001.geojson` (11 km², 21 KB)                                                      | 23–79                                        |
-| `GET /geometry/830307.geojson` (相模川, 300 KB)                                                     | 158–177                                      |
-| `GET /geometry/830303.geojson` (利根川, 1.1 MB)                                                     | 732–968                                      |
-| `tag_watersheds`                                                                                    | not measured (needs a token); ~1 s on Vercel |
-
-Parquet decoding (ZSTD + WKB) and GeoJSON output dominate. `scripts/check-worker.mjs` runs the parquet path in workerd but not the PMTiles path (`tag_watersheds`, clip checks through watershed-api's `FetchSource`): check that with a real write before the Worker serves production.
-
-`workers.dev` is off: a zone rate limiting rule cannot cover it.
-
-**Logs**: observability is off (`cloudflare.config.ts`, asserted by `test/worker.test.ts`). Workers Logs' invocation logs, traces and Issues record the full request URL — `/mcp/<token>` included; only query strings can be redacted — so do not turn them on, add Logpush or a Tail Worker, and do not stream real-time logs (`cf observability tail`, `wrangler tail`, the dashboard's live logs: they show full URLs whatever the setting). To measure CPU, deploy a copy under a throwaway Worker name with observability on (on this Worker, any `/mcp/<token>` request sent meanwhile would be recorded), send only token-less requests, read `$workers.cpuTimeMs` (`cf o11y telemetry query --view events`, filter `$metadata.service`), then delete the copy.
+**Logs**: observability is off (`cloudflare.config.ts`, asserted by `test/worker.test.ts`). Workers Logs' invocation logs, traces and Issues record the full request URL — `/mcp/<token>` included; only query strings can be redacted — so do not turn them on, add Logpush or a Tail Worker, and do not stream real-time logs (`cf observability tail`, `wrangler tail`, the dashboard's live logs: they show full URLs whatever the setting). Tokens must still expire. To measure CPU, deploy a copy under a throwaway Worker name with `workersDev: true`, no `domains` and observability on, send only token-less requests, read `$workers.cpuTimeMs` (`cf o11y telemetry query --view events`, filter `$metadata.service`), then delete the copy.
 
 ## Invariants
 

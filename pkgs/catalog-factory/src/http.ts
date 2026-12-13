@@ -1,5 +1,5 @@
 /**
- * Routes of the deploy, shared by the local server and the Vercel functions:
+ * Routes of the deploy, shared by the local Node server and the Worker:
  *
  * - `POST /mcp`, `POST /mcp/<KUKAN token>` — the MCP server
  * - `GET /geometry/<id>.geojson` — the authoritative polygon (no token needed)
