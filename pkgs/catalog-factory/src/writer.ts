@@ -682,6 +682,11 @@ export class Writer {
           });
         break;
       }
+      if (inside.length > 1)
+        warnings.push({
+          field: "watershed_ids",
+          message: `データが第${level}階層の ${inside.map((h) => h.id).join("・")} にまたがるので、第${level - 1}階層までを付けた。max_level は上限で、深くする指定ではない。小流域まで付けたいときは、データを流域ごとに分けるか、流域で切り出して clip で付ける`,
+        });
       if (inside.length !== 1) break;
       deepest = inside[0].id;
       ids = [...inside[0].ancestors.map((a) => a.id), deepest];

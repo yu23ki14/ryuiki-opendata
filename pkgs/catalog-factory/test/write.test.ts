@@ -719,6 +719,21 @@ describe("registering a draft", () => {
       max_level: 1,
     });
     expect(JSON.stringify(one.body.warnings)).not.toContain("max_level");
+    // Over two level-2 units of one system: the system only, with the same note.
+    const level2 = await call("tag_watersheds", {
+      name: "ws-two-systems",
+      tagging: "admin-overlap",
+      geojson: {
+        type: "FeatureCollection",
+        features: [
+          poly(139.11, 35.6, 139.14, 35.62), // 830307-4
+          poly(139.16, 35.59, 139.2, 35.62), // 830307-5
+        ],
+      },
+      max_level: 3,
+    });
+    expect(level2.body.watershed_ids).toEqual(["830307"]);
+    expect(JSON.stringify(level2.body.warnings)).toContain("第2階層");
   });
 
   it("tag_watersheds says to pass GeoJSON when given a CSV resource", async () => {
