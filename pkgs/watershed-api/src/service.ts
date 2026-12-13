@@ -158,6 +158,15 @@ export class WatershedService {
       this.countsByLevel[r.level] = (this.countsByLevel[r.level] ?? 0) + 1;
   }
 
+  /** The same service (index, names, caches) over another tile reader: the Worker's per-request reader. */
+  withTiles(tiles: TileReader): WatershedService {
+    return Object.assign(
+      Object.create(WatershedService.prototype) as WatershedService,
+      this,
+      { tiles },
+    );
+  }
+
   private ok(body: Record<string, unknown>, status = 200): Result {
     return { status, body: { ...body, ...this.envelope } };
   }
