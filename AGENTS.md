@@ -92,7 +92,7 @@ Stop and ask when: the same check fails 3 times for different reasons, the fix n
 
 Each workspace package has its own `AGENTS.md`. **Read the relevant one before working in a package.** Add each new package here as `` `<dir>/AGENTS.md` — <one line> `` (usually `pkgs/<name>`).
 
-- `pkgs/map-preview/AGENTS.md` — Vite + React + MapLibre viewer that overlays watershed GeoJSON outputs on a MapTiler base map; local dev, or a static Vercel deploy of `data/watersheds/`
+- `pkgs/map-preview/AGENTS.md` — Vite + React + MapLibre viewer that overlays watershed GeoJSON outputs on a MapTiler base map; local dev, or Cloudflare Workers static assets (worker `ryuiki-map-preview`, `map.ryuiki.org`) of `data/watersheds/` plus the pinned release PMTiles
 - `pkgs/generate-watershed-polygon/AGENTS.md` — Python/uv pipeline: J-FlwDir → nested watershed polygons + provisional IDs for all of Japan, and GeoParquet/PMTiles
 - `pkgs/catalog-factory/AGENTS.md` — remote MCP (Vercel Functions) for registering watershed data as private KUKAN drafts: the guide, the authoritative watershed polygon, and the caller's KUKAN token
 - `pkgs/toban-bridge/AGENTS.md` — KUKAN ↔ Toban bridge (#45): links a KUKAN user to a Toban wallet, and on each published dataset gives its creator the contributor role and a THX (Cloudflare Workers + Cron Triggers, `toban-bridge.ryuiki.org`)
