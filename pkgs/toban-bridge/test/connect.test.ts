@@ -67,7 +67,7 @@ describe("/connect", () => {
     const { payload, protectedHeader } = await jwtVerify(
       jwt,
       await importSPKI(publicPem, "ES256"),
-      { issuer: "ryuiki-toban-bridge", algorithms: ["ES256"] },
+      { issuer: "kukan-toban-bridge", algorithms: ["ES256"] },
     );
     expect(protectedHeader.alg).toBe("ES256");
     expect(payload).toMatchObject({

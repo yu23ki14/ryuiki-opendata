@@ -53,7 +53,7 @@ export type SyncConfig = {
 
 export class ConfigError extends Error {}
 
-export const DEFAULT_VERIFIER_ISSUER = "ryuiki-toban-bridge";
+export const DEFAULT_VERIFIER_ISSUER = "kukan-toban-bridge";
 export const DEFAULT_LOOKBACK_HOURS = 168;
 /** ThanksToken is an OpenZeppelin ERC20 with the default decimals. */
 export const THX_DECIMALS = 18;
