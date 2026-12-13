@@ -106,9 +106,6 @@ export function validatePackage(
   const retrieved = str("retrieved_at");
   if (retrieved && Number.isNaN(Date.parse(retrieved)))
     err("extras.retrieved_at", "retrieved_at は ISO 8601 の日時にする");
-  const credit = str("credit");
-  if (credit && p.notes && !p.notes.includes(credit))
-    err("notes", "説明（notes）に credit と同じ出典の文を入れる");
 
   const ids = extras.watershed_ids;
   if (!Array.isArray(ids) || ids.length === 0 || !str("watershed_id_version"))
@@ -120,6 +117,7 @@ export function validatePackage(
       `watershed_tagging は ${TAGGINGS.join("・")} のどれか`,
     );
   if (tagging === "clip") {
+    const credit = str("credit");
     const clipIds = extras.clip_watershed_ids;
     if (!Array.isArray(clipIds) || clipIds.length === 0)
       err(
