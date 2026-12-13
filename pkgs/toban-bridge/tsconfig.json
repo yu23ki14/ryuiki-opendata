@@ -7,9 +7,10 @@
     "resolveJsonModule": true,
     "strict": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "isolatedModules": true,
     "types": ["node"]
   },
-  "include": ["src", "scripts", "test"]
+  "include": ["src", "test", "cloudflare.config.ts"]
 }
