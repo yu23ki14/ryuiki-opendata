@@ -3,14 +3,16 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "KUKAN 登録ファクトリーのリモート MCP サーバー（手引き・正本の流域ポリゴン・KUKAN の下書きへの書き込み。Vercel Functions）",
+  "description": "KUKAN 登録ファクトリーのリモート MCP サーバー（手引き・正本の流域ポリゴン・KUKAN の下書きへの書き込み。Cloudflare Workers）",
   "license": "MPL-2.0",
   "scripts": {
     "dev": "tsx scripts/serve.ts",
-    "build": "node scripts/build.mjs",
+    "dev:worker": "cf dev --port 5178",
+    "deploy": "cf deploy",
+    "deploy:dry": "cf deploy --dry-run",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "verify": "tsc --noEmit && vitest run && node scripts/build.mjs && node scripts/check-build.mjs"
+    "verify": "tsc --noEmit && vitest run && cf build && node scripts/check-worker.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -22,9 +24,11 @@
   "devDependencies": {
     "@types/geojson": "^7946.0.16",
     "@types/node": "^26.6.11",
-    "esbuild": "^0.28.2",
+    "cf": "^1.1.0",
+    "miniflare": "^5.20261208.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
   }
 }

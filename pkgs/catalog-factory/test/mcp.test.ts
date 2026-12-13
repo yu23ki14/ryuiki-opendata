@@ -10,7 +10,6 @@ import {
   type ServerFactory,
 } from "../src/mcp";
 import { kukanTokenFromRequest } from "../src/token";
-import { fromVercelRewrite } from "../src/vercel/rewrite";
 import { fixtureFactory } from "./fixture";
 
 const factory = fixtureFactory();
@@ -52,8 +51,7 @@ const probe: ServerFactory = (ctx) => {
   });
   return server;
 };
-const probeRoute = (r: Request) =>
-  handleMcp(fromVercelRewrite(r), factory, probe);
+const probeRoute = (r: Request) => handleMcp(r, factory, probe);
 
 async function probeToken(path: string, headers?: Record<string, string>) {
   const c = await connect(path, headers, probeRoute);
@@ -67,10 +65,6 @@ describe("KUKAN token", () => {
       "token:abc123",
     );
     expect(await probeToken("/mcp/abc123")).toBe("token:abc123");
-    // Vercel's rewrite (/mcp/<token> → /api/factory?__path=/mcp/<token>).
-    expect(await probeToken("/api/factory?__path=/mcp/abc123")).toBe(
-      "token:abc123",
-    );
     // Both, when they agree.
     expect(
       await probeToken("/mcp/abc123", { authorization: "Bearer abc123" }),

@@ -73,6 +73,12 @@ export const RESOURCE_READ_TIMEOUT_MS = 12_000;
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
+/**
+ * The global fetch, called unbound: workerd throws "Illegal invocation" when
+ * it is stored in a field and called as `this.fetchImpl(...)`.
+ */
+const globalFetch: Fetch = (input, init) => fetch(input, init);
+
 /** The body as text, refusing past `maxBytes` without reading the rest. */
 async function boundedText(res: Response, maxBytes: number): Promise<string> {
   const tooLarge = () =>
@@ -119,7 +125,7 @@ export class KukanClient {
   constructor(
     private readonly baseUrl: string,
     private readonly token: string,
-    private readonly fetchImpl: Fetch = fetch,
+    private readonly fetchImpl: Fetch = globalFetch,
   ) {}
 
   private async call<T>(
