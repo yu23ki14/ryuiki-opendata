@@ -79,7 +79,7 @@ function draftInput(name: string, sourceLicense = "CC BY 4.0") {
   return {
     name,
     title: "相模川のダム",
-    notes: `相模川の流域にあるダム。\n\n出典：${CREDIT}`,
+    notes: "相模川の流域にあるダム。",
     extras: {
       source_url: "https://example.jp/dams",
       source_license: sourceLicense,
@@ -627,7 +627,6 @@ describe("registering a draft", () => {
     const credit = `${fixed.extras.credit}。${factory.watersheds.envelope.credit}`;
     await call("create_or_update_draft", {
       ...fixed,
-      notes: `${fixed.notes}\n${credit}`,
       extras: { ...fixed.extras, credit, clip_geometry: factory.clipVersion },
     });
     const ok = await call("validate_draft", { name: "ws-clip-credit" });
@@ -685,6 +684,17 @@ describe("registering a draft", () => {
       const fields = (v.body.errors as { field: string }[]).map((e) => e.field);
       expect(fields.includes("licenseId"), license_id).toBe(error);
     }
+  });
+
+  it("does not require the credit in the notes (it stays in extras.credit)", async () => {
+    const call = await connect(ALICE);
+    await call("create_or_update_draft", {
+      ...draftInput("ws-notes"),
+      notes: "相模川の流域にあるダム。注意：位置はダム堤体の中心。",
+    });
+    const v = await call("validate_draft", { name: "ws-notes" });
+    const fields = (v.body.errors as { field: string }[]).map((e) => e.field);
+    expect(fields).not.toContain("notes");
   });
 
   it("warns when a published dataset has the same source_url", async () => {
