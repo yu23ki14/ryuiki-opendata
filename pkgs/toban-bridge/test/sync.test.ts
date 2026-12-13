@@ -57,7 +57,13 @@ function deps(thanks: ThanksConfig | null = THANKS): SyncDeps {
       chain: {
         chainId: chain.chainId,
         rpcUrl: "http://rpc.test",
-        privateKey: `0x${"1".repeat(64)}`,
+        signer: {
+          apiBaseUrl: "https://turnkey.test",
+          organizationId: "org-test",
+          signWith: chain.bridge,
+          apiPublicKey: `02${"5".repeat(64)}`,
+          apiPrivateKey: "6".repeat(64),
+        },
         hatsAddress: `0x${"2".repeat(40)}`,
         timeFrameModuleAddress: `0x${"3".repeat(40)}`,
         contributorHatId: HAT,

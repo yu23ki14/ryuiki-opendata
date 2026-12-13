@@ -4,7 +4,8 @@
  * allowance the per-dataset THX comes from (THX_*) — is only ever read here.
  */
 
-import { type Address, type Hex, parseUnits } from "viem";
+import { type Address, parseUnits } from "viem";
+import type { TurnkeyConfig } from "./signer/turnkey";
 
 export type Env = Record<string, string | undefined>;
 
@@ -40,7 +41,8 @@ export type SyncConfig = {
   chain: {
     chainId: number;
     rpcUrl: string;
-    privateKey: Hex;
+    /** Writes are signed by this Turnkey wallet; reads and simulations use `rpcUrl`. */
+    signer: TurnkeyConfig;
     hatsAddress: Address;
     timeFrameModuleAddress: Address;
     contributorHatId: bigint;
@@ -54,6 +56,7 @@ export class ConfigError extends Error {}
 
 export const DEFAULT_VERIFIER_ISSUER = "kukan-toban-bridge";
 export const DEFAULT_LOOKBACK_HOURS = 168;
+export const DEFAULT_TURNKEY_API_BASE_URL = "https://api.turnkey.com";
 /** ThanksToken is an OpenZeppelin ERC20 with the default decimals. */
 export const THX_DECIMALS = 18;
 
@@ -115,10 +118,38 @@ function thanks(env: Env): ThanksConfig | undefined {
   };
 }
 
+/**
+ * The Turnkey signer. Org, URL and address are plain vars; the API key pair is
+ * a secret. `turnkey generate api-key` writes the private key as `<hex>:p256`:
+ * the suffix is meant to be dropped, but is stripped here too.
+ */
+function turnkey(env: Env): TurnkeyConfig {
+  const apiBaseUrl = (
+    env.TURNKEY_API_BASE_URL?.trim() || DEFAULT_TURNKEY_API_BASE_URL
+  ).replace(/\/+$/, "");
+  if (!/^https?:\/\/\S+$/.test(apiBaseUrl))
+    throw new ConfigError("TURNKEY_API_BASE_URL is not a URL");
+  const apiPublicKey = need(env, "TURNKEY_API_PUBLIC_KEY");
+  if (!/^0[23][0-9a-fA-F]{64}$/.test(apiPublicKey))
+    throw new ConfigError(
+      "TURNKEY_API_PUBLIC_KEY is not a compressed P-256 key (66 hex)",
+    );
+  const apiPrivateKey = need(env, "TURNKEY_API_PRIVATE_KEY").replace(
+    /:p256$/,
+    "",
+  );
+  if (!/^[0-9a-fA-F]{64}$/.test(apiPrivateKey))
+    throw new ConfigError("TURNKEY_API_PRIVATE_KEY is not 64 hex");
+  return {
+    apiBaseUrl,
+    organizationId: need(env, "TURNKEY_ORGANIZATION_ID"),
+    signWith: address(env, "TURNKEY_SIGNER_ADDRESS"),
+    apiPublicKey,
+    apiPrivateKey,
+  };
+}
+
 export function syncConfig(env: Env): SyncConfig {
-  const privateKey = need(env, "BRIDGE_PRIVATE_KEY");
-  if (!/^0x[0-9a-fA-F]{64}$/.test(privateKey))
-    throw new ConfigError("BRIDGE_PRIVATE_KEY is not a 32-byte hex key");
   const chainId = Number(need(env, "CHAIN_ID"));
   if (!Number.isSafeInteger(chainId) || chainId <= 0)
     throw new ConfigError("CHAIN_ID is not a chain id");
@@ -139,7 +170,7 @@ export function syncConfig(env: Env): SyncConfig {
     chain: {
       chainId,
       rpcUrl: need(env, "RPC_URL"),
-      privateKey: privateKey as Hex,
+      signer: turnkey(env),
       hatsAddress: address(env, "HATS_ADDRESS"),
       timeFrameModuleAddress: address(env, "HATS_TIME_FRAME_MODULE_ADDRESS"),
       contributorHatId: uint(env, "CONTRIBUTOR_HAT_ID"),

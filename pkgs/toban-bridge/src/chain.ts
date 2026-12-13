@@ -5,6 +5,9 @@
  * (the bridge's wallet needs the workspace's `minterHat`), and
  * `ThanksToken.mintFrom(from, to, value, relatedRoles, data)` (needs `from`'s
  * `approveMint` to the bridge's wallet).
+ *
+ * Writes are signed by the Turnkey wallet (`src/signer/turnkey.ts`, policy in
+ * `turnkey/policy.json`); reads and simulations go to the RPC.
  */
 
 import {
@@ -16,9 +19,10 @@ import {
   http,
   parseAbi,
   stringToHex,
+  type Transport,
 } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
 import type { SyncConfig } from "./config";
+import { TurnkeyError, turnkeyAccount } from "./signer/turnkey";
 
 export type MintThanks = {
   token: Address;
@@ -56,15 +60,22 @@ const THANKS_ABI = parseAbi([
   "function mintFrom(address from, address to, uint256 value, RelatedRole[] relatedRoles, bytes data) returns (bool)",
 ]);
 
-export function viemChain(c: SyncConfig["chain"]): Chain {
+export type ChainOptions = {
+  /** For Turnkey's API (tests pass a fake). */
+  fetch?: (input: string, init: RequestInit) => Promise<Response>;
+  /** Instead of `http(rpcUrl)` (tests pass a fake node). */
+  transport?: Transport;
+};
+
+export function viemChain(c: SyncConfig["chain"], o: ChainOptions = {}): Chain {
   const chain = defineChain({
     id: c.chainId,
     name: `chain-${c.chainId}`,
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
     rpcUrls: { default: { http: [c.rpcUrl] } },
   });
-  const account = privateKeyToAccount(c.privateKey);
-  const transport = http(c.rpcUrl);
+  const account = turnkeyAccount(c.signer, o.fetch);
+  const transport = o.transport ?? http(c.rpcUrl);
   const pub = createPublicClient({ chain, transport });
   const wallet = createWalletClient({ chain, transport, account });
 
@@ -85,13 +96,21 @@ export function viemChain(c: SyncConfig["chain"]): Chain {
   }
 
   /**
-   * Simulate first (a revert throws with its reason), send, wait for success.
-   * Only a failed simulation is `NotSentError`: a send that throws may still
-   * have reached the node (e.g. a timeout), so it is not.
+   * Simulate first (a revert throws with its reason), sign, send, wait for
+   * success. A failed simulation or a refused signature (Turnkey's policy) is
+   * `NotSentError`: nothing was broadcast. A send that throws may still have
+   * reached the node (e.g. a timeout), so it is not.
    */
   async function send(req: Parameters<typeof pub.simulateContract>[0]) {
     const request = await simulate(req);
-    const hash = await wallet.writeContract(request);
+    let hash: Hex;
+    try {
+      hash = await wallet.writeContract(request);
+    } catch (e) {
+      const refused = signingError(e);
+      if (refused) throw new NotSentError(refused.message, { cause: e });
+      throw e;
+    }
     const receipt = await pub.waitForTransactionReceipt({ hash });
     if (receipt.status !== "success") throw new Error(`tx ${hash} reverted`);
     return hash;
@@ -119,6 +138,15 @@ export function viemChain(c: SyncConfig["chain"]): Chain {
     },
     mintThanks: (m) => send(thanksCall(m)),
   };
+}
+
+/** The Turnkey failure behind an error viem wrapped, if that is what it was. */
+function signingError(e: unknown): TurnkeyError | undefined {
+  for (let x = e, i = 0; x && i < 10; i += 1) {
+    if (x instanceof TurnkeyError) return x;
+    x = (x as { cause?: unknown }).cause;
+  }
+  return undefined;
 }
 
 /**

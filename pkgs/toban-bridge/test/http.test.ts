@@ -19,7 +19,10 @@ const ENV = {
   TOBAN_LOOKUP_SECRET: LOOKUP_SECRET,
   CHAIN_ID: "84532",
   RPC_URL: "http://rpc.test",
-  BRIDGE_PRIVATE_KEY: `0x${"1".repeat(64)}`,
+  TURNKEY_ORGANIZATION_ID: "org-test",
+  TURNKEY_SIGNER_ADDRESS: `0x${"4".repeat(40)}`,
+  TURNKEY_API_PUBLIC_KEY: `02${"5".repeat(64)}`,
+  TURNKEY_API_PRIVATE_KEY: "6".repeat(64),
   HATS_ADDRESS: `0x${"2".repeat(40)}`,
   HATS_TIME_FRAME_MODULE_ADDRESS: `0x${"3".repeat(40)}`,
   CONTRIBUTOR_HAT_ID: "42",
@@ -86,6 +89,51 @@ describe("syncConfig", () => {
     expect(() =>
       syncConfig({ ...ENV, THX_FROM: `0x${"c".repeat(40)}` }),
     ).toThrow("THX_FROM_HAT_IDS is not set");
+  });
+
+  it("signs with Turnkey: default API URL, the CLI's :p256 stripped", () => {
+    expect(syncConfig(ENV).chain.signer).toEqual({
+      apiBaseUrl: "https://api.turnkey.com",
+      organizationId: "org-test",
+      signWith: ENV.TURNKEY_SIGNER_ADDRESS,
+      apiPublicKey: ENV.TURNKEY_API_PUBLIC_KEY,
+      apiPrivateKey: ENV.TURNKEY_API_PRIVATE_KEY,
+    });
+    const c = syncConfig({
+      ...ENV,
+      TURNKEY_API_BASE_URL: "http://turnkey.test/",
+      TURNKEY_API_PRIVATE_KEY: `${ENV.TURNKEY_API_PRIVATE_KEY}:p256`,
+    });
+    expect(c.chain.signer.apiBaseUrl).toBe("http://turnkey.test");
+    expect(c.chain.signer.apiPrivateKey).toBe(ENV.TURNKEY_API_PRIVATE_KEY);
+  });
+
+  it.each([
+    "TURNKEY_ORGANIZATION_ID",
+    "TURNKEY_SIGNER_ADDRESS",
+    "TURNKEY_API_PUBLIC_KEY",
+    "TURNKEY_API_PRIVATE_KEY",
+  ] as const)("is not_configured without %s", async (key) => {
+    const { [key]: _, ...env } = ENV;
+    expect(() => syncConfig(env)).toThrow(`${key} is not set`);
+    const res = await sync({ authorization: "Bearer cron-secret" }, env);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({
+      error: "not_configured",
+      detail: `${key} is not set`,
+    });
+  });
+
+  it("refuses malformed Turnkey keys", () => {
+    expect(() =>
+      syncConfig({ ...ENV, TURNKEY_API_PUBLIC_KEY: `04${"5".repeat(128)}` }),
+    ).toThrow("TURNKEY_API_PUBLIC_KEY");
+    expect(() =>
+      syncConfig({ ...ENV, TURNKEY_API_PRIVATE_KEY: "-----BEGIN PRIVATE KEY" }),
+    ).toThrow("TURNKEY_API_PRIVATE_KEY is not 64 hex");
+    expect(() =>
+      syncConfig({ ...ENV, TURNKEY_SIGNER_ADDRESS: "0x12" }),
+    ).toThrow("TURNKEY_SIGNER_ADDRESS is not an address");
   });
 
   it("refuses malformed values", () => {

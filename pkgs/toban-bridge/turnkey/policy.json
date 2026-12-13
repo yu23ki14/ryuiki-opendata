@@ -1,0 +1,61 @@
+{
+  "_comment": [
+    "Turnkey policy for the toban-bridge signer. This file is the source of",
+    "truth: change it in a PR, then a human applies it with",
+    "`./turnkey/apply-policy.sh base --apply` (AGENTS.md > Turnkey).",
+    "",
+    "`policies[].parameters` are LITERAL request parameters for",
+    "create_policy (ACTIVITY_TYPE_CREATE_POLICY_V3); the script renames them",
+    "for update_policy. Everything else (`id`, `chainId`, `signer`, `wallet`,",
+    "`policyId`, `_*`) is repo-only metadata, never sent to Turnkey.",
+    "",
+    "Format from hackdays-io/toban pkgs/extensions/discord-bot/turnkey/policy.json",
+    "(MIT). `organizationId` is an identifier, not a credential; it is also a",
+    "var in cloudflare.config.ts."
+  ],
+  "organizationId": "24cfae8c-aae0-4341-8492-295057f66bac",
+  "policies": [
+    {
+      "id": "base",
+      "chainId": 8453,
+      "wallet": "a82a34f3-0d52-50df-82da-abbbf0b607b8",
+      "signer": "0x0d7664bcCCb4637a96cBC819853e556ffFAFdC9c",
+      "user": "65e0d85d-2fe1-46bd-93c7-d46513a3d37e",
+      "policyId": "bf52690b-9ab2-4e44-8944-4c1e74ceb6b8",
+      "_applied": [
+        "APPLIED — created 2026-12-13 by a human in the Turnkey organization",
+        "(#65 comment); this file was written from that record."
+      ],
+      "_intent": [
+        "Let the user 'ryuiki toban-bridge' (non-root, the only approver) sign",
+        "transactions from the wallet 'ryuiki-toban-bridge' on Base, value 0,",
+        "for exactly two functions:",
+        "  0x6a0ff8a1 = mintHat(uint256,address,uint256)  (HatsTimeFrameModule)",
+        "  0xf242432a = safeTransferFrom(address,address,uint256,uint256,bytes)",
+        "               (ERC-1155 role shares, #66)",
+        "ThanksToken.mintFrom (0x40062e89) is NOT allowed: the THX path of the",
+        "sync is refused here until #66 replaces it with share transfers.",
+        "",
+        "activity.type == SIGN_TRANSACTION_V2: `eth.tx.*` exists only when the",
+        "enclave parses a transaction; raw-payload signing shows a bare hash, so",
+        "it is refused. wallet.id pins the wallet, eth.tx.chain_id the chain,",
+        "eth.tx.value == 0 keeps the gas balance from being sent away, and",
+        "eth.tx.data[0..10] is the function selector.",
+        "",
+        "If a selector changes, update this file and the ABI in src/chain.ts."
+      ],
+      "_gaps": [
+        "`eth.tx.to` is not pinned yet: once the workspace's contracts are",
+        "decided (#45), add `eth.tx.to in [...]` to the condition.",
+        "No rate limit: Turnkey's policy language has none."
+      ],
+      "parameters": {
+        "policyName": "ryuiki-toban-bridge-base",
+        "effect": "EFFECT_ALLOW",
+        "consensus": "approvers.any(user, user.id == '65e0d85d-2fe1-46bd-93c7-d46513a3d37e')",
+        "condition": "activity.type == 'ACTIVITY_TYPE_SIGN_TRANSACTION_V2' && wallet.id == 'a82a34f3-0d52-50df-82da-abbbf0b607b8' && eth.tx.chain_id == 8453 && eth.tx.value == 0 && (eth.tx.data[0..10] == '0x6a0ff8a1' || eth.tx.data[0..10] == '0xf242432a')",
+        "notes": "Base. Allows the ryuiki toban-bridge user to sign mintHat (0x6a0ff8a1) and safeTransferFrom (0xf242432a) from the ryuiki-toban-bridge wallet only, value 0, chain 8453. Source: yu23ki14/ryuiki-opendata pkgs/toban-bridge/turnkey/policy.json"
+      }
+    }
+  ]
+}
