@@ -35,8 +35,6 @@ __pycache__/
 # Build output
 **/dist/
 
-# Vercel Build Output (pnpm watershed-api build)
-.vercel
 
 # Cloudflare CLI build output, generated types and local state (cf dev / cf deploy)
 .cloudflare

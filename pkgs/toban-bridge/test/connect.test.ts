@@ -27,7 +27,7 @@ function env() {
   return {
     KUKAN_API_URL: KUKAN,
     TOBAN_APP_URL: "https://toban.test/",
-    // As a Vercel env var would hold it: one line with literal \n.
+    // As a hosted env var or secret often holds it: one line with literal \n.
     VERIFIER_PRIVATE_KEY: privatePem.replace(/\n/g, "\\n"),
   };
 }
