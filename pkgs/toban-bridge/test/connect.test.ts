@@ -99,6 +99,13 @@ describe("/connect", () => {
     expect(await res.text()).toContain("受け付けませんでした");
   });
 
+  it("issues nothing when KUKAN answers without a user id", async () => {
+    const noId = async () => new Response("{}", { status: 200 });
+    const res = await handle(post(USER_TOKEN), env(), { fetch: noId });
+    expect(res.status).toBe(502);
+    expect(res.headers.get("location")).toBeNull();
+  });
+
   it("asks again for an empty token", async () => {
     const res = await handle(post(""), env(), { fetch: fakes() });
     expect(res.status).toBe(400);

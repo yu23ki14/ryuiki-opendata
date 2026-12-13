@@ -2,8 +2,8 @@
  * The slice of KUKAN's REST API (`/api/v1`) the bridge uses. The token goes in
  * `x-kukan-api-key`; it is never logged or echoed.
  *
- * `GET /api/v1/activity` is the interface agreed in yu23ki14/kukan#1 (and
- * written in #56); keep the two in step.
+ * `GET /api/v1/activity` is KUKAN's ADR-075 (yu23ki14/kukan#1): start with
+ * `since`, then pass only the returned `cursor` while `hasMore`.
  */
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -15,29 +15,30 @@ export type KukanUser = {
   displayName?: string | null;
 };
 
-export type ActivityType =
-  | "package.created"
-  | "package.updated"
-  | "package.published"
-  | "package.deleted";
-
+/** One row of `GET /api/v1/activity` (KUKAN ADR-075). */
 export type Activity = {
   id: string;
-  createdAt: string;
-  type: ActivityType;
-  userId: string | null;
-  objectType: "package";
-  objectId: string;
-  data: {
+  /** `package.created` / `package.updated` / `package.published` / `package.deleted`, more later. */
+  type: string;
+  timestamp: string;
+  user: { id: string; name: string; displayName: string | null } | null;
+  /** The dataset as the change left it. */
+  package: {
+    id: string;
     name: string;
-    title?: string | null;
-    ownerOrg: string | null;
+    title: string | null;
+    state: string;
     private: boolean;
-    creatorUserId: string | null;
   };
+  organization: { id: string; name: string; title: string | null } | null;
 };
 
-export type ActivityPage = { items: Activity[]; nextCursor: string | null };
+/** `cursor` is where to resume (non-null after the first read); `hasMore` says whether to. */
+export type ActivityPage = {
+  items: Activity[];
+  cursor: string | null;
+  hasMore: boolean;
+};
 
 /** What GET /packages/:id returns that a full-replacement PUT must send back. */
 export type KukanPackage = {
@@ -104,34 +105,44 @@ export class KukanClient {
     return this.call("GET", "/users/me");
   }
 
-  activity(q: {
-    since: string;
-    types: ActivityType[];
-    cursor?: string | null;
-  }): Promise<ActivityPage> {
-    const p = new URLSearchParams({ since: q.since, limit: "100" });
-    for (const t of q.types) p.append("type", t);
-    if (q.cursor) p.set("cursor", q.cursor);
+  /** KUKAN refuses `since` and `cursor` together. */
+  activity(
+    from: { since: string } | { cursor: string },
+  ): Promise<ActivityPage> {
+    const p = new URLSearchParams({ ...from, limit: "100" });
     return this.call("GET", `/activity?${p}`);
   }
 
-  getPackage(id: string): Promise<KukanPackage> {
-    return this.call("GET", `/packages/${encodeURIComponent(id)}`);
+  /** The active dataset, or null (KUKAN answers 404 for drafts and deleted ones). */
+  async getPackage(id: string): Promise<KukanPackage | null> {
+    try {
+      return await this.call("GET", `/packages/${encodeURIComponent(id)}`);
+    } catch (e) {
+      if (e instanceof KukanError && e.status === 404) return null;
+      throw e;
+    }
   }
 
   /**
-   * Adds `extras` to a published dataset. KUKAN's PUT replaces an active
-   * package whole (omitted fields are cleared), so this reads it right before
-   * and sends every field back, changing only the extras.
+   * Changes a published dataset's extras: `change` gets the current extras
+   * and returns the new ones, or null to leave the dataset alone. KUKAN's PUT
+   * replaces an active package whole (omitted fields are cleared), so this
+   * reads it right before and sends every other field back unchanged.
+   * Returns the extras written, or null when nothing was.
    */
-  async mergeExtras(id: string, extras: Extras): Promise<KukanPackage> {
+  async updateExtras(
+    id: string,
+    change: (extras: Extras) => Extras | null,
+  ): Promise<Extras | null> {
     const pkg = await this.getPackage(id);
-    if (pkg.state !== "active")
-      throw new KukanError(409, `package ${id} is ${pkg.state}, not active`);
-    return this.call("PUT", `/packages/${encodeURIComponent(id)}`, {
+    if (!pkg) throw new KukanError(404, `package ${id} is not active`);
+    const extras = change({ ...(pkg.extras ?? {}) });
+    if (!extras) return null;
+    await this.call("PUT", `/packages/${encodeURIComponent(id)}`, {
       ...fullBody(pkg),
-      extras: { ...(pkg.extras ?? {}), ...extras },
+      extras,
     });
+    return extras;
   }
 }
 

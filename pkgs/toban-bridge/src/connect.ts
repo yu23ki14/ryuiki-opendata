@@ -61,7 +61,7 @@ export async function connect(
   } catch {}
   if (!token) return page(400, "トークンを入力してください。");
 
-  let userId: string;
+  let userId: unknown;
   try {
     userId = (await new KukanClient(config.kukan.apiUrl, token, fetcher).me())
       .id;
@@ -76,6 +76,12 @@ export async function connect(
       "KUKAN に問い合わせられませんでした。時間をおいてやり直してください。",
     );
   }
+
+  if (typeof userId !== "string" || !userId)
+    return page(
+      502,
+      "KUKAN の答えにユーザーがありませんでした。時間をおいてやり直してください。",
+    );
 
   const jwt = await signVerifierToken({
     accountId: userId,

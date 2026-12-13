@@ -2,7 +2,7 @@ import { type Address, getAddress } from "viem";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ThanksConfig } from "../src/config";
 import { IdentityClient } from "../src/identity";
-import { KukanClient } from "../src/kukan";
+import { KukanClient, type KukanPackage } from "../src/kukan";
 import {
   EXTRAS_CONTRIBUTOR,
   EXTRAS_THANKS,
@@ -33,7 +33,7 @@ const THANKS: ThanksConfig = {
   tokenAddress: "0x0000000000000000000000000000000000007A11",
   from: CURATOR,
   fromHatIds: [7n],
-  amount: 5n,
+  amount: 5n * 10n ** 18n,
 };
 
 let kukan: FakeKukan;
@@ -92,7 +92,7 @@ describe("sync", () => {
         token: THANKS.tokenAddress,
         from: CURATOR,
         to: ALICE,
-        value: 5n,
+        value: 5n * 10n ** 18n,
         relatedRoles: [{ hatId: 7n, wearer: CURATOR }],
         data: "https://catalog.test/dataset/sagami-wq",
       }),
@@ -112,11 +112,7 @@ describe("sync", () => {
 
     const r = await sync(deps());
 
-    expect(r.outcomes[0]).toMatchObject({
-      status: "done",
-      hat: "already",
-      thanks: "already",
-    });
+    expect(r.outcomes[0]).toMatchObject({ status: "already_done" });
     expect(chain.hatMints).toHaveLength(1);
     expect(chain.thanks).toHaveLength(1);
     expect(kukan.puts).toHaveLength(putsAfterFirst);
@@ -186,6 +182,13 @@ describe("sync", () => {
         name: "sagami-wq",
         title: "相模川の水質",
         notes: "説明",
+        url: "https://example.org/src",
+        version: "2026",
+        author: "〇〇の会",
+        authorEmail: "a@example.org",
+        maintainer: "担当",
+        maintainerEmail: "m@example.org",
+        type: "dataset",
         licenseId: "CC-BY-4.0",
         extras: {
           watershed_ids: ["830307"],
@@ -203,6 +206,13 @@ describe("sync", () => {
       name: "sagami-wq",
       title: "相模川の水質",
       notes: "説明",
+      url: "https://example.org/src",
+      version: "2026",
+      author: "〇〇の会",
+      authorEmail: "a@example.org",
+      maintainer: "担当",
+      maintainerEmail: "m@example.org",
+      type: "dataset",
       licenseId: "CC-BY-4.0",
       ownerOrg: ORG,
       private: false,
@@ -221,8 +231,13 @@ describe("sync", () => {
     chain.failNext = "not_sent";
 
     const first = await sync(deps());
-    expect(first.outcomes[0]).toMatchObject({ status: "error" });
-    expect(kukan.packages.get("p1")?.extras?.[EXTRAS_THANKS]).toBeNull();
+    expect(first.outcomes[0]).toMatchObject({
+      status: "error",
+      thanks: "failed",
+    });
+    expect(EXTRAS_THANKS in (kukan.packages.get("p1")?.extras ?? {})).toBe(
+      false,
+    );
 
     const second = await sync(deps());
     expect(second.outcomes[0]).toMatchObject({
@@ -237,12 +252,12 @@ describe("sync", () => {
     chain.failNext = "unknown";
 
     await sync(deps());
-    expect(kukan.packages.get("p1")?.extras?.[EXTRAS_THANKS]).toBe(
-      `pending:${NOW.toISOString()}`,
+    expect(kukan.packages.get("p1")?.extras?.[EXTRAS_THANKS]).toMatch(
+      new RegExp(`^pending:${NOW.toISOString()}:`),
     );
 
     const second = await sync(deps());
-    expect(second.outcomes[0]).toMatchObject({ thanks: "already" });
+    expect(second.outcomes[0]).toMatchObject({ status: "already_done" });
     expect(chain.thanks).toHaveLength(0);
   });
 

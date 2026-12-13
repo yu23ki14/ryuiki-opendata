@@ -3,7 +3,7 @@
 The bridge between KUKAN and [Toban](https://github.com/hackdays-io/toban) from the design in #45: Toban-specific work stays out of KUKAN. Two jobs:
 
 - **P0 (#55)** `/connect`: links a KUKAN user to a Toban wallet. The user pastes their KUKAN API token; the bridge checks it with `GET /api/v1/users/me`, signs a short verifier token (ES256 JWT) and sends them to Toban's `/connect/kukan#token=<jwt>`, where they sign the `IdentityBinding` and `@toban/identity` stores it.
-- **P1 (#56)** `/api/sync` (Vercel Cron, every 15 min): reads KUKAN's `package.published` activity of the last `LOOKBACK_HOURS`; for each dataset whose creator (`creatorUserId`) has a wallet, mints the contributor hat, sends one THX per dataset (when configured), and credits the wallet in the dataset's extras.
+- **P1 (#56)** `/api/sync` (Vercel Cron, every 15 min): reads KUKAN's activity of the last `LOOKBACK_HOURS`; for each publication (`package.published`, or `package.created` already `active` — ADR-075) whose creator (`creatorUserId`, read from the dataset) has a wallet, mints the contributor hat, sends one THX per dataset (when configured), and credits the wallet in the dataset's extras.
 
 Decided 2026-12-13 (#45 comment): webhooks are not used (the bridge polls KUKAN's activity API), the JWT is signed here (KUKAN unchanged), the credit is only an extras key for now. Downloads and limited sharing come later.
 
@@ -25,15 +25,18 @@ pnpm toban-bridge verify     # typecheck + test + build + scripts/check-build.mj
 
 Written in #55/#56 and yu23ki14/kukan#1; change them there first.
 
-- **KUKAN** `GET /api/v1/activity?since=&type=package.published&limit=100&cursor=` → `{ items: [{ id, createdAt, type, userId, objectType, objectId, data: { name, title, ownerOrg, private, creatorUserId } }], nextCursor }`, ascending, only what the caller may view. Not in KUKAN yet (kukan#1).
+- **KUKAN** ADR-075 (`docs/adr/en/075-dataset-activity-feed.md` in KUKAN): `GET /api/v1/activity?since=<ISO>&limit=100`, then `?cursor=<previous cursor>` while `hasMore` (`since` and `cursor` together are a 400; there is no type filter) → `{ items: [{ id, type, timestamp, user, package: { id, name, title, state, private }, organization: { id, name, title } }], cursor, hasMore }`, oldest first, only what the caller may view. `GET /api/v1/packages/:id` is 404 for drafts and deleted datasets.
 - **Toban identity** `kukan` provider: verifies our JWT (`iss` = `VERIFIER_ISSUER`, `provider: "kukan"`, `accountId` = KUKAN user id, `exp` = 10 min) with the public key in `KUKAN_VERIFIER_PUBLIC_KEY`; frontend route `/connect/kukan#token=`; lookup `GET /api/lookup?provider=kukan&account_id=` with `x-toban-lookup-secret` → `{ wallet }` / 404.
 - **Toban contracts** (unchanged): `Hats.isWearerOfHat`, `HatsTimeFrameModule.mintHat(hatId, wearer, 0)` — the bridge's wallet needs the workspace's `minterHat`; `ThanksToken.mintFrom(from, to, value, relatedRoles, data)` — `THX_FROM` must `approveMint` the bridge's wallet, and `data` is the dataset URL in UTF-8.
 
 ## Invariants
 
 - Undecided in #45: the chain/workspace (`CHAIN_ID`, contract addresses, `CONTRIBUTOR_HAT_ID`) and whose allowance pays the THX (`THX_*`). Read them only in `src/config.ts`; never hard-code one. No `THX_FROM` → no THX, the role and credit still happen.
-- Count only what a human published: `package.published`, public, in `KUKAN_OWNER_ORG`, re-checked against the dataset as it is now. Drafts never count.
-- Never send twice. The hat: `isWearerOfHat` first. The THX: `extras.toban_thanks` is `pending:<time>` before sending and `<chainId>:<txHash>` after; any value means "already". Only a failed simulation (`NotSentError`) clears it; anything after the send leaves `pending` for a human to check on-chain.
+- Count only publications, filtered here (the feed has every type): public, in `KUKAN_OWNER_ORG` (id or name), re-checked against the dataset as it is now. Drafts and updates never count.
+- A dataset already credited (and thanked, when THX is on) is skipped before any identity or chain call, so a week of old events stays cheap.
+- Never send twice. The hat: `isWearerOfHat` first. The THX: simulate first (a revert writes nothing), then claim `extras.toban_thanks` with `pending:<time>:<nonce>` and read it back, send, set `<chainId>:<txHash>`; any value means "already". Only a failed simulation (`NotSentError`) removes the claim; anything after the send leaves `pending` for a human to check on-chain. KUKAN's PUT has no compare-and-set, so runs must not overlap (one cron; no manual run while it is on).
+- A failed hat does not hold back the THX or the credit; the outcome is `error` with both reasons. Error texts use viem's `shortMessage` (the full message holds the RPC URL, often with a key).
+- `THX_AMOUNT` is in whole THX (18 decimals).
 - KUKAN's PUT on a published dataset replaces it whole: `KukanClient.mergeExtras` re-reads and sends every field back (`fullBody`). If KUKAN adds a package field, add it to `fullBody` or the bridge will clear it.
 - The user's KUKAN token is used for one `/users/me` call: never stored, logged, or put in a response (tested). The Node adapter never prints the request.
 - `BRIDGE_PRIVATE_KEY` is for test networks. Before mainnet, move signing to Turnkey with a policy limited to `mintHat`/`mintFrom` (#45) — not done yet.

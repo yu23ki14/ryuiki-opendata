@@ -24,9 +24,15 @@ export class FakeKukan {
     [TOKEN, { id: "bridge-user", name: "bridge" }],
   ]);
   puts: { id: string; body: Record<string, unknown> }[] = [];
+  activityCalls: Record<string, string>[] = [];
   pageSize = 100;
 
-  publish(p: Partial<KukanPackage> & { id: string; name: string }, at: string) {
+  /** Adds an active dataset and its activity (`package.published` by default). */
+  publish(
+    p: Partial<KukanPackage> & { id: string; name: string },
+    at: string,
+    type = "package.published",
+  ) {
     const pkg: KukanPackage = {
       state: "active",
       ownerOrg: ORG,
@@ -42,18 +48,19 @@ export class FakeKukan {
     this.packages.set(pkg.id, pkg);
     this.activity.push({
       id: `act-${this.activity.length}`,
-      createdAt: at,
-      type: "package.published",
-      userId: "reviewer",
-      objectType: "package",
-      objectId: pkg.id,
-      data: {
+      timestamp: at,
+      type,
+      user: { id: "reviewer", name: "reviewer", displayName: null },
+      package: {
+        id: pkg.id,
         name: pkg.name,
-        title: pkg.title,
-        ownerOrg: pkg.ownerOrg,
+        title: pkg.title ?? null,
+        state: pkg.state,
         private: pkg.private,
-        creatorUserId: pkg.creatorUserId,
       },
+      organization: pkg.ownerOrg
+        ? { id: pkg.ownerOrg, name: "ryuiki-opendata", title: null }
+        : null,
     });
     return pkg;
   }
@@ -68,39 +75,53 @@ export class FakeKukan {
     if (method === "GET" && path === "/users/me")
       return json(200, { ...user, displayName: null });
     if (method === "GET" && path === "/activity") {
-      const since = url.searchParams.get("since") ?? "";
-      const types = url.searchParams.getAll("type");
-      const start = Number(url.searchParams.get("cursor") ?? 0);
-      const all = this.activity.filter(
-        (a) =>
-          a.createdAt >= since && (!types.length || types.includes(a.type)),
-      );
-      const items = all.slice(start, start + this.pageSize);
-      const next = start + this.pageSize;
+      // ADR-075: `since` or `cursor`, never both; unknown params are ignored.
+      const since = url.searchParams.get("since");
+      const cursor = url.searchParams.get("cursor");
+      if (since && cursor)
+        return json(400, { detail: "Give since or cursor, not both" });
+      this.activityCalls.push(Object.fromEntries(url.searchParams));
+      const all = this.activity
+        .map((a, i) => ({ a, i }))
+        .filter(({ a }) => !since || a.timestamp >= since);
+      const after = cursor === null ? -1 : Number(cursor);
+      const rest = all.filter(({ i }) => i > after);
+      const page = rest.slice(0, this.pageSize);
+      const last = page.at(-1)?.i ?? after;
       return json(200, {
-        items,
-        nextCursor: next < all.length ? String(next) : null,
+        items: page.map(({ a }) => a),
+        cursor: last >= 0 ? String(last) : cursor,
+        hasMore: rest.length > this.pageSize,
       });
     }
     const m = /^\/packages\/([^/]+)$/.exec(path);
     if (m) {
       const id = decodeURIComponent(m[1]);
       const pkg = this.packages.get(id);
-      if (!pkg) return json(404, { detail: "Not found" });
+      // KUKAN's GET without ?state= serves active datasets only.
+      if (!pkg || pkg.state !== "active")
+        return json(404, { detail: "Not found" });
       if (method === "GET") return json(200, structuredClone(pkg));
       if (method === "PUT") {
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;
         this.puts.push({ id, body });
         // KUKAN: an active package is replaced whole; omitted → cleared.
+        const str = (k: string) => (body[k] as string | null) ?? null;
         const next: KukanPackage = {
           id: pkg.id,
           state: pkg.state,
           creatorUserId: pkg.creatorUserId,
           name: (body.name as string) ?? pkg.name,
-          title: (body.title as string | null) ?? null,
-          notes: (body.notes as string | null) ?? null,
-          licenseId: (body.licenseId as string | null) ?? null,
-          ownerOrg: (body.ownerOrg as string | null) ?? null,
+          title: str("title"),
+          notes: str("notes"),
+          url: str("url"),
+          version: str("version"),
+          licenseId: str("licenseId"),
+          author: str("author"),
+          authorEmail: str("authorEmail"),
+          maintainer: str("maintainer"),
+          maintainerEmail: str("maintainerEmail"),
+          ownerOrg: str("ownerOrg"),
           private: (body.private as boolean) ?? false,
           type: (body.type as string) ?? "dataset",
           extras: (body.extras as Record<string, unknown>) ?? {},
@@ -159,6 +180,11 @@ export class FakeChain implements Chain {
     this.hatMints.push({ hatId, wearer });
     this.wearers.add(`${hatId}:${wearer.toLowerCase()}`);
     return this.tx();
+  }
+  /** Make checkThanks fail (a revert in simulation). */
+  revertCheck = false;
+  async checkThanks(_m: MintThanks) {
+    if (this.revertCheck) throw new NotSentError("mint allowance exceeded");
   }
   async mintThanks(m: MintThanks) {
     const fail = this.failNext;

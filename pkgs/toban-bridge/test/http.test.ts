@@ -62,10 +62,13 @@ describe("syncConfig", () => {
       ...ENV,
       THX_FROM: `0x${"c".repeat(40)}`,
       THX_FROM_HAT_IDS: "7, 0x10",
-      THX_AMOUNT: "5",
+      THX_AMOUNT: "0.5",
       THANKS_TOKEN_ADDRESS: `0x${"d".repeat(40)}`,
     });
-    expect(c.thanks).toMatchObject({ fromHatIds: [7n, 16n], amount: 5n });
+    expect(c.thanks).toMatchObject({
+      fromHatIds: [7n, 16n],
+      amount: 5n * 10n ** 17n,
+    });
   });
 
   it("refuses a half-configured THX", () => {

@@ -39,6 +39,8 @@ export interface Chain {
   readonly bridge: Address;
   isWearerOfHat(wearer: Address, hatId: bigint): Promise<boolean>;
   mintHat(hatId: bigint, wearer: Address): Promise<Hex>;
+  /** Simulates `mintThanks` only: throws `NotSentError` when it would revert. */
+  checkThanks(m: MintThanks): Promise<void>;
   /** Throws `NotSentError` when nothing reached the chain. */
   mintThanks(m: MintThanks): Promise<Hex>;
 }
@@ -66,20 +68,29 @@ export function viemChain(c: SyncConfig["chain"]): Chain {
   const pub = createPublicClient({ chain, transport });
   const wallet = createWalletClient({ chain, transport, account });
 
+  const thanksCall = (m: MintThanks) =>
+    ({
+      address: m.token,
+      abi: THANKS_ABI,
+      functionName: "mintFrom",
+      args: [m.from, m.to, m.value, m.relatedRoles, stringToHex(m.data)],
+    }) as const;
+
+  async function simulate(req: Parameters<typeof pub.simulateContract>[0]) {
+    try {
+      return (await pub.simulateContract({ ...req, account })).request;
+    } catch (e) {
+      throw new NotSentError(errorText(e), { cause: e });
+    }
+  }
+
   /**
    * Simulate first (a revert throws with its reason), send, wait for success.
    * Only a failed simulation is `NotSentError`: a send that throws may still
    * have reached the node (e.g. a timeout), so it is not.
    */
   async function send(req: Parameters<typeof pub.simulateContract>[0]) {
-    let request: Awaited<ReturnType<typeof pub.simulateContract>>["request"];
-    try {
-      ({ request } = await pub.simulateContract({ ...req, account }));
-    } catch (e) {
-      throw new NotSentError(e instanceof Error ? e.message : String(e), {
-        cause: e,
-      });
-    }
+    const request = await simulate(req);
     const hash = await wallet.writeContract(request);
     const receipt = await pub.waitForTransactionReceipt({ hash });
     if (receipt.status !== "success") throw new Error(`tx ${hash} reverted`);
@@ -103,12 +114,19 @@ export function viemChain(c: SyncConfig["chain"]): Chain {
         functionName: "mintHat",
         args: [hatId, wearer, 0n],
       }),
-    mintThanks: (m) =>
-      send({
-        address: m.token,
-        abi: THANKS_ABI,
-        functionName: "mintFrom",
-        args: [m.from, m.to, m.value, m.relatedRoles, stringToHex(m.data)],
-      }),
+    checkThanks: async (m) => {
+      await simulate(thanksCall(m));
+    },
+    mintThanks: (m) => send(thanksCall(m)),
   };
+}
+
+/**
+ * An error's text without its details: viem's full `message` repeats the
+ * request, including the RPC URL (which often carries an API key).
+ */
+export function errorText(e: unknown): string {
+  if (e && typeof e === "object" && "shortMessage" in e)
+    return String((e as { shortMessage: unknown }).shortMessage);
+  return e instanceof Error ? e.message : String(e);
 }

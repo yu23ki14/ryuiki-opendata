@@ -4,7 +4,7 @@
  * allowance the per-dataset THX comes from (THX_*) — is only ever read here.
  */
 
-import type { Address, Hex } from "viem";
+import { type Address, type Hex, parseUnits } from "viem";
 
 export type Env = Record<string, string | undefined>;
 
@@ -30,6 +30,7 @@ export type ThanksConfig = {
   from: Address;
   /** Hats of `from` passed as `relatedRoles` (they set its mintable amount). */
   fromHatIds: bigint[];
+  /** In the token's base units (THX has 18 decimals; THX_AMOUNT is in whole THX). */
   amount: bigint;
 };
 
@@ -54,6 +55,8 @@ export class ConfigError extends Error {}
 
 export const DEFAULT_VERIFIER_ISSUER = "ryuiki-toban-bridge";
 export const DEFAULT_LOOKBACK_HOURS = 168;
+/** ThanksToken is an OpenZeppelin ERC20 with the default decimals. */
+export const THX_DECIMALS = 18;
 
 function need(env: Env, key: string): string {
   const v = env[key]?.trim();
@@ -100,7 +103,10 @@ function thanks(env: Env): ThanksConfig | undefined {
     .map((s) => s.trim())
     .filter(Boolean)
     .map((s) => uint({ v: s }, "v"));
-  const amount = uint(env, "THX_AMOUNT");
+  const raw = need(env, "THX_AMOUNT");
+  if (!/^\d+(\.\d{1,18})?$/.test(raw))
+    throw new ConfigError("THX_AMOUNT is not a decimal number of THX");
+  const amount = parseUnits(raw, THX_DECIMALS);
   if (amount === 0n) throw new ConfigError("THX_AMOUNT must be > 0");
   return {
     tokenAddress: address(env, "THANKS_TOKEN_ADDRESS"),

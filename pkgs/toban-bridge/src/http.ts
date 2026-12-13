@@ -1,7 +1,7 @@
 /** Routes: `/connect` (GET page, POST form) and `/api/sync` (Vercel Cron). */
 
 import { timingSafeEqual } from "node:crypto";
-import { viemChain } from "./chain";
+import { errorText, viemChain } from "./chain";
 import {
   ConfigError,
   connectConfig,
@@ -78,6 +78,10 @@ export async function handle(
         budgetMs: SYNC_BUDGET_MS,
       });
       const errors = result.outcomes.filter((x) => x.status === "error").length;
+      if (result.truncated)
+        console.warn(
+          `sync: time budget ran out after ${result.outcomes.length} datasets`,
+        );
       return json(errors ? 500 : 200, result);
     }
     return json(404, { error: "not_found" });
@@ -85,7 +89,7 @@ export async function handle(
     // Config errors name the missing variable, never its value.
     if (e instanceof ConfigError)
       return json(503, { error: "not_configured", detail: e.message });
-    console.error(e instanceof Error ? e.message : "error");
+    console.error(errorText(e));
     return json(500, { error: "internal_error" });
   }
 }
