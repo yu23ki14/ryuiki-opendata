@@ -1,6 +1,6 @@
 /**
  * Settings from the environment. What #45 has not decided yet — which chain
- * and workspace (CHAIN_ID, contract addresses, CONTRIBUTOR_HAT_ID) and whose
+ * and workspace (CHAIN_ID, contract addresses) and whose
  * allowance the per-dataset THX comes from (THX_*) — is only ever read here.
  */
 
@@ -43,11 +43,8 @@ export type SyncConfig = {
     rpcUrl: string;
     /** Writes are signed by this Turnkey wallet; reads and simulations use `rpcUrl`. */
     signer: TurnkeyConfig;
-    hatsAddress: Address;
-    timeFrameModuleAddress: Address;
-    contributorHatId: bigint;
   };
-  /** Undefined → no THX, only the role (#45 item 4 is undecided). */
+  /** Undefined → no THX, only the credit (#45 item 4 is undecided). */
   thanks?: ThanksConfig;
   lookbackHours: number;
 };
@@ -129,15 +126,14 @@ function turnkey(env: Env): TurnkeyConfig {
   ).replace(/\/+$/, "");
   if (!/^https?:\/\/\S+$/.test(apiBaseUrl))
     throw new ConfigError("TURNKEY_API_BASE_URL is not a URL");
-  const apiPublicKey = need(env, "TURNKEY_API_PUBLIC_KEY");
+  const apiPublicKey = need(env, "TURNKEY_API_PUBLIC_KEY").toLowerCase();
   if (!/^0[23][0-9a-fA-F]{64}$/.test(apiPublicKey))
     throw new ConfigError(
       "TURNKEY_API_PUBLIC_KEY is not a compressed P-256 key (66 hex)",
     );
-  const apiPrivateKey = need(env, "TURNKEY_API_PRIVATE_KEY").replace(
-    /:p256$/,
-    "",
-  );
+  const apiPrivateKey = need(env, "TURNKEY_API_PRIVATE_KEY")
+    .replace(/:p256$/, "")
+    .toLowerCase();
   if (!/^[0-9a-fA-F]{64}$/.test(apiPrivateKey))
     throw new ConfigError("TURNKEY_API_PRIVATE_KEY is not 64 hex");
   return {
@@ -171,9 +167,6 @@ export function syncConfig(env: Env): SyncConfig {
       chainId,
       rpcUrl: need(env, "RPC_URL"),
       signer: turnkey(env),
-      hatsAddress: address(env, "HATS_ADDRESS"),
-      timeFrameModuleAddress: address(env, "HATS_TIME_FRAME_MODULE_ADDRESS"),
-      contributorHatId: uint(env, "CONTRIBUTOR_HAT_ID"),
     },
     thanks: thanks(env),
     lookbackHours,

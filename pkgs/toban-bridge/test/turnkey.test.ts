@@ -127,7 +127,7 @@ const TX = {
   maxFeePerGas: 1_000_000_000n,
   maxPriorityFeePerGas: 1_000_000_000n,
   gas: 100_000n,
-  data: "0x6a0ff8a1" as Hex,
+  data: "0xf242432a" as Hex,
   type: "eip1559" as const,
 };
 
@@ -217,7 +217,7 @@ describe("signTransaction", () => {
 });
 
 /** Just enough of an Ethereum node for viem's simulate → sign → send → receipt. */
-function fakeNode() {
+function fakeNode(fail: { estimate?: boolean; send?: boolean } = {}) {
   const sent: Hex[] = [];
   const methods: string[] = [];
   const transport = custom({
@@ -232,6 +232,7 @@ function fakeNode() {
         case "eth_getTransactionCount":
           return "0x3";
         case "eth_estimateGas":
+          if (fail.estimate) throw new Error("insufficient funds for gas");
           return "0x5208";
         case "eth_maxPriorityFeePerGas":
         case "eth_gasPrice":
@@ -247,6 +248,7 @@ function fakeNode() {
             transactions: [],
           };
         case "eth_sendRawTransaction": {
+          if (fail.send) throw new Error("request timed out");
           const raw = p[0] as Hex;
           sent.push(raw);
           return keccak256(raw);
@@ -284,9 +286,6 @@ const chainConfig = (): SyncConfig["chain"] => ({
   chainId: 8453,
   rpcUrl: "http://rpc.test",
   signer: config(),
-  hatsAddress: `0x${"2".repeat(40)}`,
-  timeFrameModuleAddress: `0x${"3".repeat(40)}`,
-  contributorHatId: 42n,
 });
 
 const MINT = {
@@ -308,7 +307,7 @@ describe("viemChain with Turnkey", () => {
     });
     expect(chain.bridge).toBe(wallet.address);
 
-    const hash = await chain.mintHat(42n, `0x${"e".repeat(40)}`);
+    const hash = await chain.mintThanks(MINT);
     expect(node.sent).toHaveLength(1);
     const raw = node.sent[0] as `0x02${string}`;
     expect(hash).toBe(keccak256(raw));
@@ -317,7 +316,7 @@ describe("viemChain with Turnkey", () => {
     ).toBe(wallet.address);
     const tx = parseTransaction(raw);
     expect(tx.chainId).toBe(8453);
-    expect(tx.data?.slice(0, 10)).toBe("0x6a0ff8a1"); // mintHat
+    expect(tx.data?.slice(0, 10)).toBe("0x40062e89"); // ThanksToken.mintFrom
     expect(tk.calls.map((c) => c.body.type)).toEqual([
       "ACTIVITY_TYPE_SIGN_TRANSACTION_V2",
     ]);
@@ -349,10 +348,31 @@ describe("viemChain with Turnkey", () => {
     const minted = chain.mintThanks(MINT);
     await expect(minted).rejects.toBeInstanceOf(NotSentError);
     await expect(minted).rejects.toThrow(/No policies evaluated/);
-    await expect(chain.mintHat(42n, MINT.to)).rejects.toBeInstanceOf(
-      NotSentError,
-    );
-    expect(tk.calls.length).toBeGreaterThan(0);
+    expect(tk.calls).toHaveLength(1);
     expect(node.sent).toHaveLength(0);
+  });
+
+  it("is NotSentError when it fails before signing (e.g. no gas yet)", async () => {
+    const tk = fakeTurnkey();
+    const node = fakeNode({ estimate: true });
+    const chain = viemChain(chainConfig(), {
+      fetch: tk.fetch,
+      transport: node.transport,
+    });
+    await expect(chain.mintThanks(MINT)).rejects.toBeInstanceOf(NotSentError);
+    expect(tk.calls).toHaveLength(0);
+  });
+
+  it("is not NotSentError once Turnkey has signed (the send may have arrived)", async () => {
+    const tk = fakeTurnkey();
+    const node = fakeNode({ send: true });
+    const chain = viemChain(chainConfig(), {
+      fetch: tk.fetch,
+      transport: node.transport,
+    });
+    const minted = chain.mintThanks(MINT);
+    await expect(minted).rejects.toThrow();
+    await expect(minted).rejects.not.toBeInstanceOf(NotSentError);
+    expect(tk.calls).toHaveLength(1);
   });
 });

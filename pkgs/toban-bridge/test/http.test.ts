@@ -23,9 +23,6 @@ const ENV = {
   TURNKEY_SIGNER_ADDRESS: `0x${"4".repeat(40)}`,
   TURNKEY_API_PUBLIC_KEY: `02${"5".repeat(64)}`,
   TURNKEY_API_PRIVATE_KEY: "6".repeat(64),
-  HATS_ADDRESS: `0x${"2".repeat(40)}`,
-  HATS_TIME_FRAME_MODULE_ADDRESS: `0x${"3".repeat(40)}`,
-  CONTRIBUTOR_HAT_ID: "42",
   CRON_SECRET: "cron-secret",
 };
 
@@ -137,11 +134,23 @@ describe("syncConfig", () => {
   });
 
   it("refuses malformed values", () => {
-    expect(() => syncConfig({ ...ENV, HATS_ADDRESS: "0x12" })).toThrow(
-      "HATS_ADDRESS is not an address",
-    );
-    expect(() => syncConfig({ ...ENV, CONTRIBUTOR_HAT_ID: "-1" })).toThrow(
-      "CONTRIBUTOR_HAT_ID",
-    );
+    expect(() =>
+      syncConfig({
+        ...ENV,
+        THX_FROM: `0x${"c".repeat(40)}`,
+        THX_FROM_HAT_IDS: "-1",
+        THX_AMOUNT: "1",
+        THANKS_TOKEN_ADDRESS: "0x12",
+      }),
+    ).toThrow("is not an unsigned integer");
+    expect(() =>
+      syncConfig({
+        ...ENV,
+        THX_FROM: `0x${"c".repeat(40)}`,
+        THX_FROM_HAT_IDS: "7",
+        THX_AMOUNT: "1",
+        THANKS_TOKEN_ADDRESS: "0x12",
+      }),
+    ).toThrow("THANKS_TOKEN_ADDRESS is not an address");
   });
 });

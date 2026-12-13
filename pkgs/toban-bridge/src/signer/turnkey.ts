@@ -18,6 +18,20 @@
  * hash; the policy refuses it, and this account refuses it before asking.
  */
 
+/*
+ * The ported parts are under this licence:
+ *
+ * MIT License
+ *
+ * Copyright (c) 2024 Hackdays
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+
 import type { Address, Hex, LocalAccount } from "viem";
 import { serializeTransaction } from "viem";
 import { toAccount } from "viem/accounts";
@@ -184,11 +198,14 @@ export async function signTransaction(
 
 /**
  * A viem `LocalAccount` for `createWalletClient`: `writeContract` serializes
- * the unsigned transaction, Turnkey signs it, viem broadcasts it.
+ * the unsigned transaction, Turnkey signs it, viem broadcasts it. `onSigned`
+ * runs once Turnkey has returned a signature: before that, nothing can have
+ * been broadcast.
  */
 export function turnkeyAccount(
   c: TurnkeyConfig,
   fetchFn?: Fetch,
+  onSigned?: () => void,
 ): LocalAccount {
   const refuse = async (): Promise<Hex> => {
     throw new TurnkeyError(
@@ -201,7 +218,9 @@ export function turnkeyAccount(
     signTypedData: refuse,
     async signTransaction(tx, opts) {
       const serializer = opts?.serializer ?? serializeTransaction;
-      return signTransaction(c, await serializer(tx), fetchFn);
+      const signed = await signTransaction(c, await serializer(tx), fetchFn);
+      onSigned?.();
+      return signed;
     },
   });
 }

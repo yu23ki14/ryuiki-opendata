@@ -23,18 +23,21 @@
       "user": "65e0d85d-2fe1-46bd-93c7-d46513a3d37e",
       "policyId": "bf52690b-9ab2-4e44-8944-4c1e74ceb6b8",
       "_applied": [
-        "APPLIED — created 2026-12-13 by a human in the Turnkey organization",
-        "(#65 comment); this file was written from that record."
+        "NOT YET APPLIED in this form. The live policy (created 2026-12-13, #65",
+        "comment) also allows mintHat (0x6a0ff8a1). The bridge no longer mints",
+        "hats, so this file drops it; after merge a human runs",
+        "`./turnkey/apply-policy.sh base` (dry run) and then `--apply`, which",
+        "updates the policyId below in place. Then replace this note with the date."
       ],
       "_intent": [
         "Let the user 'ryuiki toban-bridge' (non-root, the only approver) sign",
-        "transactions from the wallet 'ryuiki-toban-bridge' on Base, value 0,",
-        "for exactly two functions:",
-        "  0x6a0ff8a1 = mintHat(uint256,address,uint256)  (HatsTimeFrameModule)",
+        "transactions from the wallet 'ryuiki-toban-bridge' on Base, value 0, for",
+        "exactly one function:",
         "  0xf242432a = safeTransferFrom(address,address,uint256,uint256,bytes)",
-        "               (ERC-1155 role shares, #66)",
-        "ThanksToken.mintFrom (0x40062e89) is NOT allowed: the THX path of the",
-        "sync is refused here until #66 replaces it with share transfers.",
+        "An admin puts a role hat on the bridge's own wallet; the bridge only",
+        "transfers that role's shares (ERC-1155) to contributors (#66). It mints",
+        "no hats (mintHat 0x6a0ff8a1 is not allowed) and, until #66 replaces it,",
+        "the THX path (ThanksToken.mintFrom 0x40062e89) is refused here.",
         "",
         "activity.type == SIGN_TRANSACTION_V2: `eth.tx.*` exists only when the",
         "enclave parses a transaction; raw-payload signing shows a bare hash, so",
@@ -45,16 +48,16 @@
         "If a selector changes, update this file and the ABI in src/chain.ts."
       ],
       "_gaps": [
-        "`eth.tx.to` is not pinned yet: once the workspace's contracts are",
-        "decided (#45), add `eth.tx.to in [...]` to the condition.",
+        "`eth.tx.to` is not pinned yet: once the role-share contract is known",
+        "(#66), add `eth.tx.to == '<address>'` to the condition.",
         "No rate limit: Turnkey's policy language has none."
       ],
       "parameters": {
         "policyName": "ryuiki-toban-bridge-base",
         "effect": "EFFECT_ALLOW",
         "consensus": "approvers.any(user, user.id == '65e0d85d-2fe1-46bd-93c7-d46513a3d37e')",
-        "condition": "activity.type == 'ACTIVITY_TYPE_SIGN_TRANSACTION_V2' && wallet.id == 'a82a34f3-0d52-50df-82da-abbbf0b607b8' && eth.tx.chain_id == 8453 && eth.tx.value == 0 && (eth.tx.data[0..10] == '0x6a0ff8a1' || eth.tx.data[0..10] == '0xf242432a')",
-        "notes": "Base. Allows the ryuiki toban-bridge user to sign mintHat (0x6a0ff8a1) and safeTransferFrom (0xf242432a) from the ryuiki-toban-bridge wallet only, value 0, chain 8453. Source: yu23ki14/ryuiki-opendata pkgs/toban-bridge/turnkey/policy.json"
+        "condition": "activity.type == 'ACTIVITY_TYPE_SIGN_TRANSACTION_V2' && wallet.id == 'a82a34f3-0d52-50df-82da-abbbf0b607b8' && eth.tx.chain_id == 8453 && eth.tx.value == 0 && eth.tx.data[0..10] == '0xf242432a'",
+        "notes": "Base. Allows the ryuiki toban-bridge user to sign only safeTransferFrom (0xf242432a, role shares) from the ryuiki-toban-bridge wallet, value 0, chain 8453. Source: yu23ki14/ryuiki-opendata pkgs/toban-bridge/turnkey/policy.json"
       }
     }
   ]

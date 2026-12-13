@@ -43,13 +43,15 @@ describe("turnkey/policy.json", () => {
     expect(condition).toContain("eth.tx.value == 0");
   });
 
-  it("allows mintHat and safeTransferFrom, and not yet THX mintFrom (#66)", () => {
+  it("allows only safeTransferFrom of role shares (#66): no mintHat, no THX mintFrom", () => {
     expect(selectors).toEqual([
-      toFunctionSelector("mintHat(uint256,address,uint256)"),
       toFunctionSelector(
         "safeTransferFrom(address,address,uint256,uint256,bytes)",
       ),
     ]);
+    expect(selectors).not.toContain(
+      toFunctionSelector("mintHat(uint256,address,uint256)"),
+    );
     // ThanksToken.mintFrom(from, to, value, RelatedRole[], data): refused by
     // Turnkey until #66 replaces the THX with share transfers.
     expect(selectors).not.toContain(

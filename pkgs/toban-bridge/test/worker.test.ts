@@ -27,9 +27,6 @@ const SYNC_ENV = {
   TURNKEY_SIGNER_ADDRESS: `0x${"4".repeat(40)}`,
   TURNKEY_API_PUBLIC_KEY: `02${"5".repeat(64)}`,
   TURNKEY_API_PRIVATE_KEY: "6".repeat(64),
-  HATS_ADDRESS: `0x${"2".repeat(40)}`,
-  HATS_TIME_FRAME_MODULE_ADDRESS: `0x${"3".repeat(40)}`,
-  CONTRIBUTOR_HAT_ID: "42",
 };
 
 afterEach(() => {
@@ -97,7 +94,6 @@ describe("worker scheduled", () => {
     });
 
     expect(result?.outcomes.map((o) => o.status)).toEqual(["done"]);
-    expect(chain.hatMints).toEqual([{ hatId: 42n, wearer: alice }]);
     expect(kukan.packages.get("p1")?.extras?.[EXTRAS_CONTRIBUTOR]).toBe(alice);
     expect(JSON.parse(String(log.mock.calls[0][0]))).toMatchObject({
       sync: "ok",

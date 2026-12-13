@@ -26,9 +26,6 @@ TOBAN_LOOKUP_SECRET=
 # (未決 5) which chain and workspace
 CHAIN_ID=84532
 RPC_URL=
-HATS_ADDRESS=
-HATS_TIME_FRAME_MODULE_ADDRESS=
-CONTRIBUTOR_HAT_ID=
 # (未決 4) whose allowance the per-dataset THX uses. Empty THX_FROM = no THX.
 THX_FROM=
 THX_FROM_HAT_IDS=

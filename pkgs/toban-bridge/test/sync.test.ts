@@ -5,7 +5,6 @@ import { IdentityClient } from "../src/identity";
 import { KukanClient, type KukanPackage } from "../src/kukan";
 import {
   EXTRAS_CONTRIBUTOR,
-  EXTRAS_ROLE,
   EXTRAS_THANKS,
   type SyncDeps,
   sync,
@@ -26,7 +25,6 @@ const ALICE: Address = getAddress("0x00000000000000000000000000000000000a11ce");
 const CURATOR: Address = getAddress(
   "0x000000000000000000000000000000000000c0de",
 );
-const HAT = 42n;
 const NOW = new Date("2026-12-13T06:00:00.000Z");
 const RECENT = "2026-12-12T00:00:00.000Z";
 
@@ -64,9 +62,6 @@ function deps(thanks: ThanksConfig | null = THANKS): SyncDeps {
           apiPublicKey: `02${"5".repeat(64)}`,
           apiPrivateKey: "6".repeat(64),
         },
-        hatsAddress: `0x${"2".repeat(40)}`,
-        timeFrameModuleAddress: `0x${"3".repeat(40)}`,
-        contributorHatId: HAT,
       },
       thanks: thanks ?? undefined,
       lookbackHours: 168,
@@ -83,17 +78,17 @@ beforeEach(() => {
 });
 
 describe("sync", () => {
-  it("gives a connected creator the role and one THX per published dataset, and credits them", async () => {
+  it("sends a connected creator one THX per published dataset, and credits them", async () => {
     kukan.publish({ id: "p1", name: "sagami-wq" }, RECENT);
     kukan.publish({ id: "p2", name: "sagami-fish" }, RECENT);
 
     const r = await sync(deps());
 
-    expect(r.outcomes.map((o) => [o.status, o.hat, o.thanks])).toEqual([
-      ["done", "minted", "sent"],
-      ["done", "already", "sent"],
+    expect(r.outcomes.map((o) => [o.status, o.thanks])).toEqual([
+      ["done", "sent"],
+      ["done", "sent"],
     ]);
-    expect(chain.hatMints).toEqual([{ hatId: HAT, wearer: ALICE }]);
+    expect(r.outcomes[0]).not.toHaveProperty("hat");
     expect(chain.thanks).toEqual([
       expect.objectContaining({
         token: THANKS.tokenAddress,
@@ -120,7 +115,6 @@ describe("sync", () => {
     const r = await sync(deps());
 
     expect(r.outcomes[0]).toMatchObject({ status: "already_done" });
-    expect(chain.hatMints).toHaveLength(1);
     expect(chain.thanks).toHaveLength(1);
     expect(kukan.puts).toHaveLength(putsAfterFirst);
   });
@@ -153,7 +147,6 @@ describe("sync", () => {
       ["rare-species", "skipped_private"],
       ["other-org", "skipped_other_org"],
     ]);
-    expect(chain.hatMints).toEqual([]);
     expect(chain.thanks).toEqual([]);
     expect(kukan.puts).toEqual([]);
   });
@@ -163,19 +156,20 @@ describe("sync", () => {
     pkg.private = true;
     const r = await sync(deps());
     expect(r.outcomes[0].status).toBe("skipped_private");
-    expect(chain.hatMints).toEqual([]);
+    expect(chain.thanks).toEqual([]);
+    expect(kukan.puts).toEqual([]);
   });
 
-  it("gives only the role and the credit when THX is not configured", async () => {
+  it("gives only the credit when THX is not configured, once", async () => {
     kukan.publish({ id: "p1", name: "sagami-wq" }, RECENT);
 
     const r = await sync(deps(null));
 
     expect(r.outcomes[0]).toMatchObject({
       status: "done",
-      hat: "minted",
       thanks: "disabled",
     });
+    expect((await sync(deps(null))).outcomes[0].status).toBe("already_done");
     expect(chain.thanks).toEqual([]);
     const extras = kukan.packages.get("p1")?.extras ?? {};
     expect(extras[EXTRAS_CONTRIBUTOR]).toBe(ALICE);
@@ -343,7 +337,6 @@ describe("sync", () => {
     const r = await sync(deps());
     expect(r.outcomes[0]).toMatchObject({
       status: "error",
-      hat: "minted",
       thanks: "failed",
     });
     expect(r.outcomes[0].error).toContain("mint allowance exceeded");
@@ -351,38 +344,6 @@ describe("sync", () => {
     const extras = kukan.packages.get("p1")?.extras ?? {};
     expect(extras[EXTRAS_CONTRIBUTOR]).toBe(ALICE);
     expect(EXTRAS_THANKS in extras).toBe(false);
-  });
-
-  it("does not let a failed role hold back the THX", async () => {
-    kukan.publish({ id: "p1", name: "sagami-wq" }, RECENT);
-    chain.mintHat = async () => {
-      throw new Error("Not authorized");
-    };
-    const r = await sync(deps());
-    expect(r.outcomes[0]).toMatchObject({
-      status: "error",
-      hat: "failed",
-      thanks: "sent",
-    });
-    expect(chain.thanks).toHaveLength(1);
-  });
-
-  it("tries a failed role again on the next run", async () => {
-    kukan.publish({ id: "p1", name: "sagami-wq" }, RECENT);
-    const mintHat = chain.mintHat.bind(chain);
-    chain.mintHat = async () => {
-      throw new Error("rpc blip");
-    };
-    await sync(deps(null));
-    expect(EXTRAS_ROLE in (kukan.packages.get("p1")?.extras ?? {})).toBe(false);
-
-    chain.mintHat = mintHat;
-    const r = await sync(deps(null));
-    expect(r.outcomes[0]).toMatchObject({ status: "done", hat: "minted" });
-    expect(kukan.packages.get("p1")?.extras?.[EXTRAS_ROLE]).toBe("84532:42");
-
-    const third = await sync(deps(null));
-    expect(third.outcomes[0].status).toBe("already_done");
   });
 
   it("skips a dataset moved to another organization since, even with the org given by name", async () => {

@@ -19,7 +19,8 @@
 # the key name in ~/.config/turnkey/keys): the bridge's own key is non-root and
 # can only sign transactions.
 #
-# Modeled on hackdays-io/toban pkgs/extensions/discord-bot/turnkey/apply-policy.sh (MIT).
+# Modeled on hackdays-io/toban pkgs/extensions/discord-bot/turnkey/apply-policy.sh
+# (MIT License, Copyright (c) 2024 Hackdays; the full notice is in src/signer/turnkey.ts).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

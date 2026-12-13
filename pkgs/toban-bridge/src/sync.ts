@@ -2,11 +2,11 @@
  * One sync run (#56): read KUKAN's activity (ADR-075) of the last
  * `lookbackHours`, and for each dataset that was published — `package.published`,
  * or `package.created` already active — whose creator has connected a wallet,
- * give them the contributor role and (when configured) the per-dataset THX,
- * then credit them in the dataset's extras.
+ * send them (when configured) the per-dataset THX, then credit them in the
+ * dataset's extras. The bridge puts no hat on anyone: an admin gives its own
+ * wallet a role, and #66 replaces the THX with transfers of that role's shares.
  *
  * Every step is idempotent, so runs may cover the same window again:
- * - the role: `isWearerOfHat` is read first;
  * - the THX: `extras.toban_thanks` is claimed with `pending:<time>:<nonce>`
  *   before sending (and read back) and set to `<chainId>:<txHash>` after; any
  *   value means "do not send". Only a send that never reached the chain
@@ -25,8 +25,6 @@ import type { Activity, Extras, KukanClient } from "./kukan";
 
 export const EXTRAS_CONTRIBUTOR = "toban_contributor";
 export const EXTRAS_THANKS = "toban_thanks";
-/** `<chainId>:<hatId>` once the creator is known to wear the contributor hat. */
-export const EXTRAS_ROLE = "toban_role";
 
 /** The THX was sent but `toban_thanks` could not be set to its tx: report the tx. */
 class SentButUnrecorded extends Error {
@@ -50,8 +48,6 @@ export type Outcome = {
     | "skipped_not_connected"
     | "skipped_not_active"
     | "error";
-  hat?: "minted" | "already" | "failed";
-  hatTx?: Hex;
   thanks?: "sent" | "already" | "disabled" | "self" | "failed";
   thanksTx?: Hex;
   error?: string;
@@ -132,35 +128,16 @@ async function handle(deps: SyncDeps, event: Activity): Promise<Outcome> {
       return { ...base, status: "skipped_other_org" };
     const extras = pkg.extras ?? {};
     const thanks = deps.config.thanks;
-    const role = `${deps.chain.chainId}:${deps.config.chain.contributorHatId}`;
     // Done before: skip the identity and chain calls, so a week of old
-    // events does not crowd out new ones. A failed hat leaves no
-    // `toban_role`, so it is tried again.
-    if (
-      extras[EXTRAS_CONTRIBUTOR] &&
-      extras[EXTRAS_ROLE] === role &&
-      (!thanks || extras[EXTRAS_THANKS])
-    )
+    // events does not crowd out new ones.
+    if (extras[EXTRAS_CONTRIBUTOR] && (!thanks || extras[EXTRAS_THANKS]))
       return { ...base, status: "already_done" };
     if (!pkg.creatorUserId) return { ...base, status: "skipped_no_creator" };
     const wallet = await deps.identity.walletOf(pkg.creatorUserId);
     if (!wallet) return { ...base, status: "skipped_not_connected" };
 
     const out: Outcome = { ...base, name: pkg.name, status: "done" };
-    const errors: string[] = [];
-    // A failed role does not hold back the THX and the credit.
-    const hatId = deps.config.chain.contributorHatId;
-    try {
-      if (await deps.chain.isWearerOfHat(wallet, hatId)) out.hat = "already";
-      else {
-        out.hatTx = await deps.chain.mintHat(hatId, wallet);
-        out.hat = "minted";
-      }
-    } catch (e) {
-      out.hat = "failed";
-      errors.push(`hat: ${errorText(e)}`);
-    }
-
+    let error: string | undefined;
     if (!thanks) out.thanks = "disabled";
     else if (extras[EXTRAS_THANKS]) out.thanks = "already";
     else if (sameAddress(wallet, thanks.from, deps.chain.bridge))
@@ -186,20 +163,17 @@ async function handle(deps: SyncDeps, event: Activity): Promise<Outcome> {
           out.thanks = "sent";
           out.thanksTx = e.tx;
         } else out.thanks = "failed";
-        errors.push(`thanks: ${errorText(e)}`);
+        error = `thanks: ${errorText(e)}`;
       }
     }
 
-    // Credit even when the THX is off or failed; record the role only once it is worn.
-    const credit: Extras = { [EXTRAS_CONTRIBUTOR]: wallet };
-    if (out.hat !== "failed") credit[EXTRAS_ROLE] = role;
+    // Credit even when the THX is off or failed.
     await deps.kukan.updateExtras(pkg.id, (x) =>
-      Object.entries(credit).every(([k, v]) => x[k] === v)
+      x[EXTRAS_CONTRIBUTOR] === wallet
         ? null
-        : { ...x, ...credit },
+        : { ...x, [EXTRAS_CONTRIBUTOR]: wallet },
     );
-    if (errors.length)
-      return { ...out, status: "error", error: errors.join("; ") };
+    if (error) return { ...out, status: "error", error };
     return out;
   } catch (e) {
     return { ...base, status: "error", error: errorText(e) };
