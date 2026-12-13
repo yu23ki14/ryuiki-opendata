@@ -1,0 +1,27 @@
+{
+  "name": "@ryuiki/toban-bridge",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "KUKAN と Toban のブリッジ（KUKAN ユーザーとウォレットの対応付け、公開されたデータセットへのロールと THX。Cloudflare Workers + Cron Triggers）",
+  "license": "MPL-2.0",
+  "scripts": {
+    "dev": "cf dev --port 5177",
+    "deploy": "cf deploy",
+    "deploy:dry": "cf deploy --dry-run",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "verify": "tsc --noEmit && vitest run"
+  },
+  "dependencies": {
+    "jose": "^6.3.1",
+    "viem": "^2.58.13"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "cf": "^1.1.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
+  }
+}
