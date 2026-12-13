@@ -25,6 +25,8 @@ export class FakeKukan {
   ]);
   puts: { id: string; body: Record<string, unknown> }[] = [];
   activityCalls: Record<string, string>[] = [];
+  /** KUKAN's clock: rows written less than 5 s before it are held back (ADR-075). */
+  clock?: Date;
   pageSize = 100;
 
   /** Adds an active dataset and its activity (`package.published` by default). */
@@ -83,7 +85,12 @@ export class FakeKukan {
       this.activityCalls.push(Object.fromEntries(url.searchParams));
       const all = this.activity
         .map((a, i) => ({ a, i }))
-        .filter(({ a }) => !since || a.timestamp >= since);
+        .filter(({ a }) => !since || a.timestamp >= since)
+        .filter(
+          ({ a }) =>
+            !this.clock ||
+            Date.parse(a.timestamp) <= this.clock.getTime() - 5_000,
+        );
       const after = cursor === null ? -1 : Number(cursor);
       const rest = all.filter(({ i }) => i > after);
       const page = rest.slice(0, this.pageSize);

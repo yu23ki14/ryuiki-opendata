@@ -2,8 +2,10 @@
  * The slice of KUKAN's REST API (`/api/v1`) the bridge uses. The token goes in
  * `x-kukan-api-key`; it is never logged or echoed.
  *
- * `GET /api/v1/activity` is KUKAN's ADR-075 (yu23ki14/kukan#1): start with
- * `since`, then pass only the returned `cursor` while `hasMore`.
+ * `GET /api/v1/activity` is KUKAN's ADR-075 (kukan-project/kukan, branch
+ * `feat/package-activity-feed`): oldest first; start with `since`, then pass
+ * only the returned `cursor` while `hasMore`. Rows younger than 5 s are held
+ * back, so a later run reads them.
  */
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;

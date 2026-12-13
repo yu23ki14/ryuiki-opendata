@@ -312,6 +312,18 @@ describe("sync", () => {
     expect(chain.thanks).toHaveLength(1);
   });
 
+  it("picks up on a later run a row KUKAN held back for being younger than 5 s", async () => {
+    kukan.clock = NOW;
+    kukan.publish({ id: "p1", name: "just-now" }, "2026-12-13T05:59:58.000Z");
+    expect((await sync(deps())).outcomes).toEqual([]);
+
+    kukan.clock = new Date(NOW.getTime() + 900_000);
+    const later = await sync({ ...deps(), now: () => kukan.clock as Date });
+    expect(later.outcomes.map((o) => [o.name, o.status])).toEqual([
+      ["just-now", "done"],
+    ]);
+  });
+
   it("skips a dataset deleted since it was published", async () => {
     const pkg = kukan.publish({ id: "p1", name: "gone" }, RECENT);
     pkg.state = "deleted";
