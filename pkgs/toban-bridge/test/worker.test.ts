@@ -102,6 +102,7 @@ describe("worker scheduled", () => {
       sync: "ok",
       events: 1,
       insufficientBudget: 0,
+      pendingReview: [],
     });
   });
 

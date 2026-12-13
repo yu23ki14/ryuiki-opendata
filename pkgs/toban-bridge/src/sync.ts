@@ -43,6 +43,7 @@ import type { SyncConfig } from "./config";
 import type { IdentityClient } from "./identity";
 import type { Activity, Extras, KukanClient, KukanPackage } from "./kukan";
 import {
+  PERIOD_PATTERN,
   SHARE_ON_PUBLISH,
   SHARE_ON_UPDATE,
   updatePeriodOf,
@@ -80,6 +81,8 @@ export type Outcome = {
     | "skipped_not_connected"
     | "skipped_not_active"
     | "insufficient_budget"
+    /** A claim is still `pending:` from an earlier run: a human checks the chain. */
+    | "pending_review"
     | "error";
   share?: "sent" | "already" | "self" | "failed";
   /** Shares sent, as a decimal string (JSON has no bigint). */
@@ -143,7 +146,22 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
       let key: string;
       if (isPublication(event)) key = `publish:${event.package.id}`;
       else if (isUpdate(event)) {
-        if (event.user.id === (await bridgeUserId())) continue;
+        let own: boolean;
+        try {
+          own = event.user.id === (await bridgeUserId());
+        } catch (e) {
+          bridgeUser = undefined; // try again on the next update
+          outcomes.push({
+            event: "update",
+            packageId: event.package.id,
+            name: event.package.name,
+            userId: event.user.id,
+            status: "error",
+            error: `who the bridge is (GET /users/me): ${errorText(e)}`,
+          });
+          continue;
+        }
+        if (own) continue;
         const period = updatePeriodOf(event.timestamp);
         key = `update:${event.package.id}:${event.user.id}:${period}`;
       } else continue;
@@ -204,6 +222,8 @@ async function handlePublication(
   pkg: KukanPackage,
 ): Promise<Outcome> {
   const extras = pkg.extras ?? {};
+  if (isPending(extras[EXTRAS_SHARE]))
+    return { ...base, status: "pending_review" };
   // Done before: skip the identity and chain calls, so a week of old events
   // does not crowd out new ones.
   if (extras[EXTRAS_CONTRIBUTOR] && extras[EXTRAS_SHARE])
@@ -230,12 +250,22 @@ async function handlePublication(
     already: Boolean(extras[EXTRAS_SHARE]),
   });
 
-  // Credit even when the shares were short or failed.
-  await deps.kukan.updateExtras(pkg.id, (x) =>
-    x[EXTRAS_CONTRIBUTOR] === wallet
-      ? null
-      : { ...x, [EXTRAS_CONTRIBUTOR]: wallet },
-  );
+  // Credit even when the shares were short or failed (a claim already did).
+  if (out.share === "sent") return out;
+  try {
+    await deps.kukan.updateExtras(pkg.id, (x) =>
+      x[EXTRAS_CONTRIBUTOR] === wallet
+        ? null
+        : { ...x, [EXTRAS_CONTRIBUTOR]: wallet },
+    );
+  } catch (e) {
+    const credit = `credit: ${errorText(e)}`;
+    return {
+      ...out,
+      status: out.status === "insufficient_budget" ? out.status : "error",
+      error: out.error ? `${out.error}; ${credit}` : credit,
+    };
+  }
   return out;
 }
 
@@ -252,11 +282,15 @@ function updatesOf(x: Extras): Record<string, unknown> {
  * `pending:<period>:...` while claimed. An unreadable value is treated as
  * covering every period (never send twice; a human checks it).
  */
+const PERIOD_VALUE = new RegExp(`^(?:pending:)?(${PERIOD_PATTERN})(?::|$)`);
 function coveredPeriod(v: unknown): string | undefined {
   if (v === undefined || v === null || v === "") return undefined;
-  const m = /^(?:pending:)?(\d{4}-\d{2})(?::|$)/.exec(String(v));
-  return m ? m[1] : "9999-99";
+  const m = PERIOD_VALUE.exec(String(v));
+  return m ? m[1] : "\uffff";
 }
+
+const isPending = (v: unknown) =>
+  typeof v === "string" && v.startsWith("pending:");
 
 async function handleUpdate(
   deps: SyncDeps,
@@ -270,8 +304,16 @@ async function handleUpdate(
     const covered = coveredPeriod(updatesOf(x)[userId]);
     return covered !== undefined && covered >= period;
   };
+  const current = updatesOf(pkg.extras ?? {})[userId];
   if (taken(pkg.extras ?? {}))
-    return { ...base, userId, status: "already_done" };
+    return {
+      ...base,
+      userId,
+      status:
+        isPending(current) && coveredPeriod(current) === period
+          ? "pending_review"
+          : "already_done",
+    };
   const wallet = await deps.identity.walletOf(userId);
   if (!wallet) return { ...base, userId, status: "skipped_not_connected" };
 

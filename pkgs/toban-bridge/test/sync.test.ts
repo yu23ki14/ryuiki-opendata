@@ -246,7 +246,7 @@ describe("sync: publication", () => {
     expect(chain.transfers).toHaveLength(1);
   });
 
-  it("leaves `pending` when the transfer may have been sent, and does not send again", async () => {
+  it("leaves `pending` when the transfer may have been sent, does not send again, and reports it for review", async () => {
     kukan.publish({ id: "p1", name: "sagami-wq" }, RECENT);
     chain.failNext = "unknown";
 
@@ -256,7 +256,7 @@ describe("sync: publication", () => {
     );
 
     const second = await sync(deps());
-    expect(second.outcomes[0]).toMatchObject({ status: "already_done" });
+    expect(second.outcomes[0]).toMatchObject({ status: "pending_review" });
     expect(chain.transfers).toHaveLength(0);
   });
 
@@ -403,6 +403,53 @@ describe("sync: publication", () => {
     });
     expect(r.truncated).toBe(true);
     expect(r.outcomes).toHaveLength(1);
+  });
+});
+
+describe("sync: failures around the transfer", () => {
+  it("keeps the tx in the outcome when the credit fails after a send", async () => {
+    kukan.publish({ id: "p1", name: "sagami-wq" }, RECENT);
+    const fetch = kukan.fetch;
+    let puts = 0;
+    kukan.fetch = async (input, init) => {
+      if (init?.method === "PUT" && ++puts > 2)
+        return new Response('{"detail":"down"}', { status: 503 });
+      return fetch(input, init);
+    };
+    const r = await sync(deps());
+    expect(r.outcomes[0]).toMatchObject({ status: "done", share: "sent" });
+    expect(kukan.packages.get("p1")?.extras?.[EXTRAS_CONTRIBUTOR]).toBe(ALICE);
+  });
+
+  it("reports a failed credit without losing an insufficient_budget", async () => {
+    chain.balance = 1n;
+    kukan.publish({ id: "p1", name: "sagami-wq" }, RECENT);
+    const fetch = kukan.fetch;
+    kukan.fetch = async (input, init) =>
+      init?.method === "PUT"
+        ? new Response('{"detail":"down"}', { status: 503 })
+        : fetch(input, init);
+    const r = await sync(deps());
+    expect(r.outcomes[0].status).toBe("insufficient_budget");
+    expect(r.outcomes[0].error).toContain("credit: KUKAN 503");
+  });
+
+  it("turns a failed /users/me into an error for that update and goes on", async () => {
+    kukan.publish({ id: "p1", name: "sagami-wq" }, RECENT);
+    kukan.update("p1", "carol", RECENT);
+    kukan.publish({ id: "p2", name: "later" }, RECENT);
+    const fetch = kukan.fetch;
+    kukan.fetch = async (input, init) =>
+      input.endsWith("/users/me")
+        ? new Response('{"detail":"down"}', { status: 503 })
+        : fetch(input, init);
+    const r = await sync(deps());
+    expect(r.outcomes.map((o) => [o.event, o.name, o.status])).toEqual([
+      ["publish", "sagami-wq", "done"],
+      ["update", "sagami-wq", "error"],
+      ["publish", "later", "done"],
+    ]);
+    expect(r.outcomes[1].error).toContain("/users/me");
   });
 });
 
@@ -621,7 +668,7 @@ describe("sync: update", () => {
       ),
     });
     const again = await sync(deps());
-    expect(updates(again)[0].status).toBe("already_done");
+    expect(updates(again)[0].status).toBe("pending_review");
     expect(chain.transfers).toHaveLength(1);
   });
 });

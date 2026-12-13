@@ -26,11 +26,16 @@ export const SHARE_PER_USER = 5n; // PLACEHOLDER
 export const SHARE_USAGE_CAP = 100n; // PLACEHOLDER
 
 /**
- * The period updates are counted in: calendar months in UTC. An update earns
- * shares only if the user has none recorded for this dataset in this period
- * or a later one.
+ * The period updates are counted in: calendar months in UTC (an update at
+ * 2027-01-01 08:00 JST counts as December). An update earns shares only if
+ * the user has none recorded for this dataset in this period or a later one.
+ * To change it, change `SHARE_UPDATE_PERIOD`, `updatePeriodOf` and
+ * `PERIOD_PATTERN` together: periods must sort as strings.
  */
 export const SHARE_UPDATE_PERIOD = "month" as const;
+
+/** A period as `updatePeriodOf` writes it (the sync parses stored values with it). */
+export const PERIOD_PATTERN = "\\d{4}-\\d{2}";
 
 /** The update period an activity timestamp falls in, e.g. "2026-12". */
 export function updatePeriodOf(timestamp: string): string {
