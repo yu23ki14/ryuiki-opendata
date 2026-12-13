@@ -3,14 +3,16 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "流域マップの GeoJSON を地図に重ねて確認するプレビュー（ローカル / Vercel 静的デプロイ）",
+  "description": "流域マップの GeoJSON / PMTiles を地図に重ねて確認するプレビュー（ローカル / Cloudflare Workers の静的アセット）",
   "license": "MPL-2.0",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "cf build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "verify": "tsc --noEmit && vitest run && vite build --logLevel warn && node scripts/check-dist.mjs"
+    "verify": "tsc --noEmit && vitest run && cf build --quiet && node scripts/check-dist.mjs",
+    "deploy": "node scripts/check-release.ts && MAP_PREVIEW_DEPLOY=1 cf build && node scripts/check-dist.mjs && cf deploy --prebuilt",
+    "deploy:dry": "node scripts/check-release.ts && MAP_PREVIEW_DEPLOY=1 cf build && node scripts/check-dist.mjs && cf deploy --prebuilt --dry-run"
   },
   "dependencies": {
     "maplibre-gl": "^6.20.0",
@@ -19,12 +21,14 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.3",
     "@maplibre/maplibre-gl-style-spec": "^26.11.0",
     "@types/geojson": "^7946.0.16",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "cf": "^1.1.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"

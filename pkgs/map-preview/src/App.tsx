@@ -53,7 +53,7 @@ const keepCamera = hasCamera(window.location.hash);
 
 const MAPTILER_KEY = import.meta.env.VITE_MAPTILER_KEY;
 
-/** Local fallback when no MapTiler key is set; Vercel builds require the key (vite.config.ts). */
+/** Local fallback when no MapTiler key is set; a deploy build requires the key (vite.config.ts). */
 const OSM_STYLE: StyleSpecification = {
   version: 8,
   sources: {

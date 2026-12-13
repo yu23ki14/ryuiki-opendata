@@ -8,7 +8,15 @@ import type { FileHandle } from "node:fs/promises";
 import { open } from "node:fs/promises";
 import { classifyRings, VectorTile } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
-import { PMTiles, type Source } from "pmtiles";
+import {
+  type Cache,
+  type Entry,
+  FetchSource,
+  type Header,
+  PMTiles,
+  SharedPromiseCache,
+  type Source,
+} from "pmtiles";
 import { type BBox, type Polygon, type Pos, polygonsBBox } from "./geo";
 
 const LAYER = "watersheds";
@@ -134,35 +142,127 @@ function decodeTile(data: Uint8Array, { z, x, y }: TileKey): TileFeature[] {
   return out;
 }
 
-/** A PMTiles archive as a TileReader, with an LRU cache of decoded tiles. */
+/** A small LRU map of settled values (never promises). */
+export class SettledCache {
+  private map = new Map<string, unknown>();
+  constructor(private max: number) {}
+  get<T>(k: string): T | undefined {
+    const v = this.map.get(k);
+    if (v !== undefined) {
+      this.map.delete(k); // move to the most recent end
+      this.map.set(k, v);
+    }
+    return v as T | undefined;
+  }
+  set(k: string, v: unknown) {
+    this.map.delete(k);
+    if (this.map.size >= this.max) {
+      const oldest = this.map.keys().next().value;
+      if (oldest !== undefined) this.map.delete(oldest);
+    }
+    this.map.set(k, v);
+  }
+  delete(k: string) {
+    this.map.delete(k);
+  }
+}
+
+/**
+ * pmtiles' header/directory cache, split in two: settled values in a
+ * SettledCache shared by every reader of the archive, and in-flight reads in a
+ * SharedPromiseCache of this reader alone.
+ */
+class DirectoryCache implements Cache {
+  private inflight = new SharedPromiseCache();
+  constructor(private settled: SettledCache) {}
+  async getHeader(source: Source): Promise<Header> {
+    const k = `h|${source.getKey()}`;
+    const hit = this.settled.get<Header>(k);
+    if (hit) return hit;
+    const header = await this.inflight.getHeader(source);
+    this.settled.set(k, header);
+    return header;
+  }
+  async getDirectory(
+    source: Source,
+    offset: number,
+    length: number,
+    header: Header,
+    signal?: AbortSignal,
+  ): Promise<Entry[]> {
+    const k = `d|${source.getKey()}|${header.etag ?? ""}|${offset}|${length}`;
+    const hit = this.settled.get<Entry[]>(k);
+    if (hit) return hit;
+    const dir = await this.inflight.getDirectory(
+      source,
+      offset,
+      length,
+      header,
+      signal,
+    );
+    this.settled.set(k, dir);
+    return dir;
+  }
+  async invalidate(source: Source) {
+    this.settled.delete(`h|${source.getKey()}`);
+    await this.inflight.invalidate(source);
+  }
+}
+
+/**
+ * A PMTiles archive as a TileReader. Decoded tiles (256) and directories (128)
+ * are kept once settled (LRU, shared with `scoped()` readers); a read in flight is
+ * shared only within this reader.
+ *
+ * Workers: an I/O promise belongs to the request that made it, and a later
+ * request awaiting it fails ("a request that has since ended") if that
+ * request ended first, e.g. when one tile read failed and the rest were left
+ * pending. So the Worker takes a `scoped()` reader per request.
+ */
 export class PMTilesReader implements TileReader {
   private archive: PMTiles;
-  private cache = new Map<string, Promise<TileFeature[]>>();
+  private inflight = new Map<string, Promise<TileFeature[]>>();
   constructor(
-    source: Source | string,
-    private cacheSize = 256,
+    private source: Source | string,
+    private settled = {
+      tiles: new SettledCache(256),
+      directories: new SettledCache(128),
+    },
   ) {
-    this.archive = new PMTiles(source);
+    this.archive = new PMTiles(source, new DirectoryCache(settled.directories));
+  }
+
+  /**
+   * A reader over the same archive and settled caches, with its own in-flight
+   * reads and, for HTTP, its own FetchSource (pmtiles keeps a `mustReload` flag
+   * on it; the caches key by URL, so settled hits carry over).
+   */
+  scoped(): PMTilesReader {
+    const source =
+      this.source instanceof FetchSource
+        ? new FetchSource(this.source.url)
+        : this.source;
+    return new PMTilesReader(source, this.settled);
   }
 
   features(key: TileKey): Promise<TileFeature[]> {
     const { z, x, y } = key;
     const k = `${z}/${x}/${y}`;
-    let hit = this.cache.get(k);
-    if (hit) {
-      this.cache.delete(k); // move to the most recent end
-    } else {
-      hit = this.archive
+    const done = this.settled.tiles.get<TileFeature[]>(k);
+    if (done) return Promise.resolve(done);
+    let p = this.inflight.get(k);
+    if (!p) {
+      p = this.archive
         .getZxy(z, x, y)
-        .then((r) => (r ? decodeTile(new Uint8Array(r.data), key) : []));
-      hit.catch(() => this.cache.delete(k));
-      if (this.cache.size >= this.cacheSize) {
-        const oldest = this.cache.keys().next().value;
-        if (oldest !== undefined) this.cache.delete(oldest);
-      }
+        .then((r) => (r ? decodeTile(new Uint8Array(r.data), key) : []))
+        .then((f) => {
+          this.settled.tiles.set(k, f);
+          return f;
+        })
+        .finally(() => this.inflight.delete(k));
+      this.inflight.set(k, p);
     }
-    this.cache.set(k, hit);
-    return hit;
+    return p;
   }
 }
 

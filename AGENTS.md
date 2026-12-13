@@ -92,11 +92,11 @@ Stop and ask when: the same check fails 3 times for different reasons, the fix n
 
 Each workspace package has its own `AGENTS.md`. **Read the relevant one before working in a package.** Add each new package here as `` `<dir>/AGENTS.md` — <one line> `` (usually `pkgs/<name>`).
 
-- `pkgs/map-preview/AGENTS.md` — Vite + React + MapLibre viewer that overlays watershed GeoJSON outputs on a MapTiler base map; local dev, or a static Vercel deploy of `data/watersheds/`
+- `pkgs/map-preview/AGENTS.md` — Vite + React + MapLibre viewer that overlays watershed GeoJSON outputs on a MapTiler base map; local dev, or Cloudflare Workers static assets (worker `ryuiki-map-preview`, `map.ryuiki.org`) of `data/watersheds/` plus the pinned release PMTiles
 - `pkgs/generate-watershed-polygon/AGENTS.md` — Python/uv pipeline: J-FlwDir → nested watershed polygons + provisional IDs for all of Japan, and GeoParquet/PMTiles
 - `pkgs/catalog-factory/AGENTS.md` — remote MCP (Cloudflare Workers, `od-factory.ryuiki.org`) for registering watershed data as private KUKAN drafts: the guide, the authoritative watershed polygon, and the caller's KUKAN token
 - `pkgs/toban-bridge/AGENTS.md` — KUKAN ↔ Toban bridge (#45): links a KUKAN user to a Toban wallet, and on each published dataset gives its creator the contributor role and a THX (Cloudflare Workers + Cron Triggers, `toban-bridge.ryuiki.org`)
-- `pkgs/watershed-api/AGENTS.md` — REST API (`/v0`) + MCP (`/mcp`, stdio) that resolve watershed IDs by ID, name and location; Vercel Functions reading the released PMTiles by Range
+- `pkgs/watershed-api/AGENTS.md` — REST API (`/v0`) + MCP (`/mcp`, stdio) that resolve watershed IDs by ID, name and location; a Cloudflare Worker (`resolver.ryuiki.org`) reading the released PMTiles by Range
 - `agent-plugins/AGENTS.md` — plugins we distribute (Agent Plugins + Claude Code formats; the root `.claude-plugin/marketplace.json` lists them): `ryuiki-data-catalog` (read: watershed resolver + KUKAN's read MCP, search skill) and `ryuiki-data-factory` (watershed resolver + factory MCP, registration skill)
 
 ## Monorepo layout
@@ -112,6 +112,7 @@ pnpm catalog-factory dev  # → pkgs/catalog-factory: http://localhost:5176/mcp
 pnpm toban-bridge dev     # → pkgs/toban-bridge: http://localhost:5177/connect
 pnpm agent-plugins test   # → agent-plugins: checks the distributed plugins
 pnpm verify               # = scripts/verify.sh
+pnpm <alias> run deploy   # Workers deploys: `run` is required, `pnpm <alias> deploy` is pnpm's own built-in
 ```
 
 **Node/TypeScript first.** Use Python only where the ecosystem has no real Node equivalent — the raster hydrology for the watershed map (pyflwdir, rasterio). A Python package is still a pnpm package: it has a `package.json` whose scripts call `uv run ...` (e.g. `"verify": "uv run ruff check . && uv run pytest"`), plus `pyproject.toml` and a committed `uv.lock`. That keeps `verify.sh`, CI and the worktree hook language-agnostic.

@@ -3,7 +3,7 @@
  *
  * - Attributes: `watershed_ids.csv`, `retired_ids.csv`, `metadata.json` of
  *   `data/watersheds/japan/` — read from the repo here, inlined into the
- *   bundle for Vercel (src/vercel/functions.ts).
+ *   bundle for the Worker (src/worker.ts).
  * - Polygons: the PMTiles release pinned in `release.json`, read with HTTP
  *   Range; `WATERSHED_PMTILES` overrides it with another URL or a local file.
  */
