@@ -1,5 +1,5 @@
-// Local HTTP server with the same routes as the Vercel deploy (/v0/*, /mcp):
-// `pnpm watershed-api dev` → http://localhost:5175
+// Local Node HTTP server with the Worker's API routes (/v0/*, /mcp), reading the repo's data files:
+// `pnpm watershed-api dev:node` → http://localhost:5175 (`dev` runs the Worker itself in workerd).
 import http from "node:http";
 import { sharedService } from "../src/load";
 import { handleMcp } from "../src/mcp";

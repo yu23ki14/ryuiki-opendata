@@ -3,7 +3,6 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { handleMcp } from "../src/mcp";
 import { handleRest } from "../src/rest";
-import { fromVercelRewrite } from "../src/vercel/rewrite";
 import { fixtureService, rect } from "./fixture";
 
 const service = fixtureService();
@@ -64,28 +63,6 @@ describe("REST /v0", () => {
       expect(r.body.source_version, path).toBe("J-FlwDir v1.4");
       expect(r.res.headers.get("access-control-allow-origin")).toBe("*");
     }
-  });
-
-  it("restores the public URL from the Vercel rewrite", async () => {
-    const req = fromVercelRewrite(
-      new Request("https://api.test/api/v0?__path=watersheds/830307-25&x=1"),
-    );
-    expect(req.url).toBe("https://api.test/v0/watersheds/830307-25?x=1");
-    const r = await handleRest(
-      fromVercelRewrite(
-        new Request(
-          "https://api.test/api/v0?__path=locate&lat=35.61&lon=139.19",
-        ),
-      ),
-      service,
-    );
-    expect(
-      ((await r.json()) as { watersheds: { id: string }[] }).watersheds[0].id,
-    ).toBe("830307");
-    const meta = fromVercelRewrite(
-      new Request("https://api.test/api/v0?__path="),
-    );
-    expect(new URL(meta.url).pathname).toBe("/v0/");
   });
 
   it("400 on a malformed percent-encoded id", async () => {
