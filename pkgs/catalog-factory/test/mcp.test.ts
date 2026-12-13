@@ -140,12 +140,28 @@ describe("MCP tools and the guide", () => {
       "J-FlwDir",
       "GBIF",
       "ODbL",
-      "シームレス地質図",
-      "L03-b",
-      "公共データ利用規約（第1.0版）",
-      "転載を断っている",
+      "other-at",
+      "配布ページの表示で決める",
+      "厳しい側に合わせる",
     ])
       expect(text, must).toContain(must);
+    // Licence IDs are decided from the rule, not listed per source or provider.
+    for (const mustNot of [
+      "W01",
+      "L03-b",
+      "シームレス地質図",
+      "水資源機構",
+      "埼玉県",
+    ])
+      expect(text, mustNot).not.toContain(mustNot);
+    const perSource = text.slice(text.indexOf("## 出典ごとの注意"));
+    for (const id of [
+      ...Object.keys(KUKAN_LICENSES),
+      "CC BY",
+      "PDL",
+      "利用規約",
+    ])
+      expect(perSource, id).not.toContain(id);
     expect(c.getInstructions()).toContain(GUIDE_URI);
   });
 
