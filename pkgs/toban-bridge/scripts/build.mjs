@@ -8,11 +8,21 @@ import { build } from "esbuild";
 const pkg = fileURLToPath(new URL("..", import.meta.url));
 const out = new URL("../.vercel/output/", import.meta.url);
 
-export const CONFIG = {
+// How often /api/sync runs (and so writes to the chain): a 5-field cron
+// expression in UTC, read at build time (set SYNC_SCHEDULE in the Vercel
+// project and redeploy to change it). Keep LOOKBACK_HOURS well above it.
+const DEFAULT_SYNC_SCHEDULE = "*/15 * * * *";
+const syncSchedule = process.env.SYNC_SCHEDULE?.trim() || DEFAULT_SYNC_SCHEDULE;
+if (!/^\S+( \S+){4}$/.test(syncSchedule) || /[^0-9*/,\- ]/.test(syncSchedule))
+  throw new Error(
+    `SYNC_SCHEDULE is not a 5-field cron expression: ${syncSchedule}`,
+  );
+
+const CONFIG = {
   version: 3,
   routes: [{ src: "^/(.*)$", dest: "/api/bridge?__path=/$1" }],
   // Vercel Cron calls GET with `Authorization: Bearer $CRON_SECRET`.
-  crons: [{ path: "/api/sync", schedule: "*/15 * * * *" }],
+  crons: [{ path: "/api/sync", schedule: syncSchedule }],
 };
 
 fs.rmSync(out, { recursive: true, force: true });

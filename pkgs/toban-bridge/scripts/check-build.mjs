@@ -2,11 +2,29 @@
 // without the network: the connect page answers, /api/sync refuses a request
 // without the cron secret, and a missing setting is a 503 naming it.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import { fileURLToPath } from "node:url";
 
 const out = new URL("../.vercel/output/", import.meta.url);
-const config = JSON.parse(fs.readFileSync(new URL("config.json", out), "utf8"));
+const build = fileURLToPath(new URL("build.mjs", import.meta.url));
+const readConfig = () =>
+  JSON.parse(fs.readFileSync(new URL("config.json", out), "utf8"));
+
+// SYNC_SCHEDULE sets the cron; a malformed one fails the build.
+const run = (schedule) =>
+  spawnSync(process.execPath, [build], {
+    env: { ...process.env, SYNC_SCHEDULE: schedule },
+    encoding: "utf8",
+  });
+assert.equal(run("0 3 * * *").status, 0);
+assert.deepEqual(readConfig().crons, [
+  { path: "/api/sync", schedule: "0 3 * * *" },
+]);
+assert.notEqual(run("every hour").status, 0);
+assert.equal(run("").status, 0);
+const config = readConfig();
 assert.deepEqual(config.crons, [
   { path: "/api/sync", schedule: "*/15 * * * *" },
 ]);

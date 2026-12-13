@@ -3,7 +3,7 @@
 The bridge between KUKAN and [Toban](https://github.com/hackdays-io/toban) from the design in #45: Toban-specific work stays out of KUKAN. Two jobs:
 
 - **P0 (#55)** `/connect`: links a KUKAN user to a Toban wallet. The user pastes their KUKAN API token; the bridge checks it with `GET /api/v1/users/me`, signs a short verifier token (ES256 JWT) and sends them to Toban's `/connect/kukan#token=<jwt>`, where they sign the `IdentityBinding` and `@toban/identity` stores it.
-- **P1 (#56)** `/api/sync` (Vercel Cron, every 15 min): reads KUKAN's activity of the last `LOOKBACK_HOURS`; for each publication (`package.published`, or `package.created` already `active` — ADR-075) whose creator (`creatorUserId`, read from the dataset) has a wallet, mints the contributor hat, sends one THX per dataset (when configured), and credits the wallet in the dataset's extras.
+- **P1 (#56)** `/api/sync` (Vercel Cron, every 15 min by default; `SYNC_SCHEDULE` changes it at build time): reads KUKAN's activity of the last `LOOKBACK_HOURS`; for each publication (`package.published`, or `package.created` already `active` — ADR-075) whose creator (`creatorUserId`, read from the dataset) has a wallet, mints the contributor hat, sends one THX per dataset (when configured), and credits the wallet in the dataset's extras.
 
 Decided 2026-12-13 (#45 comment): webhooks are not used (the bridge polls KUKAN's activity API), the JWT is signed here (KUKAN unchanged), the credit is only an extras key for now. Downloads and limited sharing come later.
 
@@ -19,7 +19,7 @@ pnpm toban-bridge test
 pnpm toban-bridge verify     # typecheck + test + build + scripts/check-build.mjs
 ```
 
-`curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:5177/api/sync` runs one sync by hand. Settings are in `.env.example`; a missing one is a 503 naming it.
+`curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:5177/api/sync` runs one sync by hand. `SYNC_SCHEDULE` (5-field UTC cron, default `*/15 * * * *`) is read by `scripts/build.mjs` into `config.json`'s `crons`, so changing it on Vercel needs a redeploy; keep `LOOKBACK_HOURS` well above its interval. Settings are in `.env.example`; a missing one is a 503 naming it.
 
 ## Interfaces it depends on (built in other repos)
 
