@@ -7,7 +7,7 @@
  * Worker's logs are off for the same reason; see AGENTS.md > Deploy).
  */
 
-import { serviceFromData } from "@ryuiki/watershed-api/src/load";
+import { releaseInfo, serviceFromData } from "@ryuiki/watershed-api/src/load";
 import metadata from "../../../data/watersheds/japan/metadata.json" with {
   type: "json",
 };
@@ -34,7 +34,13 @@ export type Env = {
 
 // Parsing the 24k-row attribute CSV takes ~100 ms: do it in the global scope
 // (the Worker's startup), never inside a request's 10 ms CPU budget.
-const watersheds = serviceFromData({ watershedCsv, retiredCsv, metadata });
+// The PMTiles are always the pinned release: passing its URL keeps
+// watershed-api from reading process.env.WATERSHED_PMTILES (nodejs_compat
+// fills process.env from the Worker's vars).
+const watersheds = serviceFromData(
+  { watershedCsv, retiredCsv, metadata },
+  releaseInfo().url,
+);
 
 // One Factory per isolate and settings: it keeps the parquet / PMTiles
 // metadata between requests.
@@ -54,7 +60,7 @@ export function factoryFor(env: Env): Factory {
       factory: makeFactory(
         watersheds,
         kukanConfigFrom(env),
-        env.WATERSHED_PARQUET,
+        env.WATERSHED_PARQUET || undefined,
       ),
     };
   return shared.factory;

@@ -26,7 +26,7 @@ export function makeFactory(
   openFile?: (path: string) => Promise<AsyncBuffer>,
 ): Factory {
   const release = releaseInfo("watersheds.parquet");
-  const where = location || release.url;
+  const where = location ?? release.url;
   const reader = new GeometryReader(() => {
     if (/^https?:\/\//.test(where)) return asyncBufferFromUrl({ url: where });
     if (!openFile) throw new Error("WATERSHED_PARQUET must be an http(s) URL");
