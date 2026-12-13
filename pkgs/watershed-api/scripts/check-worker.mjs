@@ -2,7 +2,7 @@
 // and checks it builds offline and stays under the Workers Free script limit
 // (3 MB gzip; the attribute CSVs are inlined, so it grows with the data). It
 // does not run the bundle: `dev` and the deploy do that in workerd.
-// `pnpm watershed-api deploy:dry` prints Wrangler's own figure.
+// `pnpm watershed-api run deploy:dry` prints Wrangler's own figure.
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
 

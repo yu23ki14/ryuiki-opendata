@@ -15,8 +15,8 @@ pnpm watershed-api mcp:stdio    # MCP over stdio for local clients
 pnpm watershed-api typecheck
 pnpm watershed-api test         # Vitest, no network (in-memory PMTiles fixture)
 pnpm watershed-api verify       # typecheck + test + scripts/check-worker.mjs (bundles the Worker offline, ≤ 3 MB gzip; does not run it)
-pnpm watershed-api deploy:dry   # Wrangler's bundle and size, no login
-pnpm watershed-api deploy       # deploys ryuiki-watershed-api to production (cf profile ryuiki-od)
+pnpm watershed-api run deploy:dry # Wrangler's bundle and size, no login
+pnpm watershed-api run deploy   # deploys ryuiki-watershed-api to production (cf profile ryuiki-od)
 ```
 
 `WATERSHED_PMTILES=<URL or local file>` replaces the pinned release (e.g. a local `build:distribution` output).
@@ -44,7 +44,7 @@ Production: `https://resolver.ryuiki.org`, a Workers Custom Domain of Worker `ry
 
 Moved to Workers on 2026-12-13 (PR #62). Before the switch, every row of a comparison against the previous deploy matched in status and body (`/`, meta, openapi, get, 404, search, locate on land and at sea, intersect small/large/413, geometry of `830307` and `830307-5`, MCP `tools/list` and `tools/call`), except that geometry coordinates differ by ≤ 3e-14° (workerd's V8 Math vs Node 24's in the last bit; `dev:node` matches the old deploy exactly). CPU on Workers (ms, p50 / max; max = a cold isolate or uncached tiles): meta/get/openapi 0 / 1 (the first request of an isolate parses `watershed_ids.csv`: up to ~240), search 5 / 9, locate 4–6 / 82, MCP 8 / 34, intersect 4–164 / 295, geometry 267–364 / 522. Cold geometry of a level-1 basin makes ~35 fetches, ~70 subrequests (each GitHub release download is a redirect, which counts twice), so it needs Workers Paid: Free allows 10 ms CPU and 50 subrequests.
 
-Rollback of a bad deploy: redeploy the previous commit with `pnpm watershed-api deploy`, or roll back to an earlier version of the Worker in the Cloudflare dashboard (Workers → `ryuiki-watershed-api` → Deployments). Use profile `ryuiki-od`, never `toban`.
+Rollback of a bad deploy: redeploy the previous commit with `pnpm watershed-api run deploy`, or roll back to an earlier version of the Worker in the Cloudflare dashboard (Workers → `ryuiki-watershed-api` → Deployments). Use profile `ryuiki-od`, never `toban`.
 
 ## Invariants
 
