@@ -23,10 +23,10 @@ const SYNC_ENV = {
   TOBAN_LOOKUP_SECRET: LOOKUP_SECRET,
   CHAIN_ID: "84532",
   RPC_URL: "http://rpc.test",
-  BRIDGE_PRIVATE_KEY: `0x${"1".repeat(64)}`,
-  HATS_ADDRESS: `0x${"2".repeat(40)}`,
-  HATS_TIME_FRAME_MODULE_ADDRESS: `0x${"3".repeat(40)}`,
-  CONTRIBUTOR_HAT_ID: "42",
+  TURNKEY_ORGANIZATION_ID: "org-test",
+  TURNKEY_SIGNER_ADDRESS: `0x${"4".repeat(40)}`,
+  TURNKEY_API_PUBLIC_KEY: `02${"5".repeat(64)}`,
+  TURNKEY_API_PRIVATE_KEY: "6".repeat(64),
 };
 
 afterEach(() => {
@@ -94,7 +94,6 @@ describe("worker scheduled", () => {
     });
 
     expect(result?.outcomes.map((o) => o.status)).toEqual(["done"]);
-    expect(chain.hatMints).toEqual([{ hatId: 42n, wearer: alice }]);
     expect(kukan.packages.get("p1")?.extras?.[EXTRAS_CONTRIBUTOR]).toBe(alice);
     expect(JSON.parse(String(log.mock.calls[0][0]))).toMatchObject({
       sync: "ok",
@@ -154,6 +153,23 @@ describe("SYNC_SCHEDULE", () => {
         triggers: [{ type: "scheduled", schedule: "0 3 * * *" }],
       },
     });
+    // The Turnkey identifiers are plain vars (#65); the key pair is secret.
+    const env = config.worker?.env ?? {};
+    expect(Object.keys(env)).toEqual(
+      expect.arrayContaining([
+        "TURNKEY_API_BASE_URL",
+        "TURNKEY_ORGANIZATION_ID",
+        "TURNKEY_SIGNER_ADDRESS",
+      ]),
+    );
+    const vars = JSON.stringify(env);
+    for (const v of [
+      "https://api.turnkey.com",
+      "24cfae8c-aae0-4341-8492-295057f66bac",
+      "0x0d7664bcCCb4637a96cBC819853e556ffFAFdC9c",
+    ])
+      expect(vars).toContain(v);
+    expect(vars).not.toContain("TURNKEY_API_P");
 
     vi.resetModules();
     vi.stubEnv("SYNC_SCHEDULE", "");

@@ -177,8 +177,6 @@ export function router(kukan: FakeKukan, identity: FakeIdentity): Fetch {
 export class FakeChain implements Chain {
   readonly chainId = 84532;
   readonly bridge: Address = `0x${"b".repeat(40)}`;
-  wearers = new Set<string>();
-  hatMints: { hatId: bigint; wearer: Address }[] = [];
   thanks: MintThanks[] = [];
   /** Make the next mintThanks fail: "not_sent" (simulation) or "unknown". */
   failNext?: "not_sent" | "unknown";
@@ -187,14 +185,6 @@ export class FakeChain implements Chain {
   private tx(): Hex {
     this.n += 1;
     return `0x${this.n.toString(16).padStart(64, "0")}`;
-  }
-  async isWearerOfHat(wearer: Address, hatId: bigint) {
-    return this.wearers.has(`${hatId}:${wearer.toLowerCase()}`);
-  }
-  async mintHat(hatId: bigint, wearer: Address) {
-    this.hatMints.push({ hatId, wearer });
-    this.wearers.add(`${hatId}:${wearer.toLowerCase()}`);
-    return this.tx();
   }
   /** Make checkThanks fail (a revert in simulation). */
   revertCheck = false;

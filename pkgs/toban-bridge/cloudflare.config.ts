@@ -9,8 +9,10 @@ import { syncSchedule } from "./src/schedule.ts";
  * `cf workers secrets update <NAME> --worker ryuiki-toban-bridge` (local dev:
  * `.dev.vars`): VERIFIER_PRIVATE_KEY (Keeper "toban-bridge KUKAN verifier key
  * (base)"), TOBAN_LOOKUP_SECRET (Keeper "CF lookup read secret", = the Base
- * identity's LOOKUP_READ_SECRET), and, once #45 decides them, the other sync
- * settings in `.dev.vars.example`. A missing one is a 503 naming it (the
+ * identity's LOOKUP_READ_SECRET), TURNKEY_API_PUBLIC_KEY / TURNKEY_API_PRIVATE_KEY
+ * (Keeper "Turnkey API key: ryuiki-toban-bridge (ryuiki toban-bridge)"; the
+ * private key is 64 hex without `:p256`), and, once #45 decides them, the
+ * other sync settings in `.dev.vars.example`. A missing one is a 503 naming it (the
  * Cron Trigger logs `not_configured`).
  *
  * SYNC_SCHEDULE (5-field UTC cron, default every 15 min) is read from the
@@ -37,6 +39,17 @@ export default defineConfig({
       TOBAN_APP_URL: bindings.text("https://toban.xyz"),
       TOBAN_IDENTITY_URL: bindings.text(
         "https://toban-identity-base.kawabeyuki23.workers.dev",
+      ),
+      // Turnkey signs every write (#65; AGENTS.md > Turnkey). Identifiers, not
+      // credentials: the API key pair is the two TURNKEY_API_* secrets.
+      TURNKEY_API_BASE_URL: bindings.text("https://api.turnkey.com"),
+      // The "Toban" organization, shared with Toban's Discord bot.
+      TURNKEY_ORGANIZATION_ID: bindings.text(
+        "24cfae8c-aae0-4341-8492-295057f66bac",
+      ),
+      // Wallet "ryuiki-toban-bridge", m/44'/60'/0'/0/0.
+      TURNKEY_SIGNER_ADDRESS: bindings.text(
+        "0x0d7664bcCCb4637a96cBC819853e556ffFAFdC9c",
       ),
     },
   },
