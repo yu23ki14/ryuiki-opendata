@@ -23,7 +23,7 @@ pnpm toban-bridge verify     # typecheck + test + build + scripts/check-build.mj
 
 ## Interfaces it depends on (built in other repos)
 
-Written in #55/#56; KUKAN's side is ADR-075 in kukan-project/kukan (moved from yu23ki14/kukan; branch `feat/package-activity-feed`, its PR description has the details). Change them there first.
+Written in #55/#56; KUKAN's side is ADR-075 in yu23ki14/kukan#2 (branch `feat/package-activity-feed`; the PR description has the details. KUKAN changes go to the yu23ki14/kukan fork, not kukan-project). Change them there first.
 
 - **KUKAN** ADR-075 (`docs/adr/en/075-dataset-activity-feed.md` in KUKAN): `GET /api/v1/activity?since=<ISO>&limit=100`, then `?cursor=<previous cursor>` while `hasMore` (`since` and `cursor` together are a 400; there is no type filter) → `{ items: [{ id, type, timestamp, user, package: { id, name, title, state, private }, organization: { id, name, title } }], cursor, hasMore }`, oldest first, only what the caller may view (`canViewPackage`). `package` is the dataset as the change left it (`organization` comes from its `ownerOrg`); `user` is null for anonymous readers (the bridge does not use it). Rows younger than 5 s are held back (the next run reads them); restores are not recorded, so a dataset restored after its publication left the `LOOKBACK_HOURS` window is not counted. `GET /api/v1/packages/:id` is 404 for drafts and deleted datasets.
 - **Toban identity** `kukan` provider: verifies our JWT (`iss` = `VERIFIER_ISSUER`, `provider: "kukan"`, `accountId` = KUKAN user id, `exp` = 10 min) with the public key in `KUKAN_VERIFIER_PUBLIC_KEY`; frontend route `/connect/kukan#token=`; lookup `GET /api/lookup?provider=kukan&account_id=` with `x-toban-lookup-secret` → `{ wallet }` / 404.
