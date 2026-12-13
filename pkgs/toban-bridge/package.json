@@ -1,0 +1,26 @@
+{
+  "name": "@ryuiki/toban-bridge",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "KUKAN と Toban のブリッジ（KUKAN ユーザーとウォレットの対応付け、公開されたデータセットへのロールと THX。Vercel Functions + Cron）",
+  "license": "MPL-2.0",
+  "scripts": {
+    "dev": "tsx --env-file-if-exists=.env scripts/serve.ts",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "verify": "tsc --noEmit && vitest run && node scripts/build.mjs && node scripts/check-build.mjs"
+  },
+  "dependencies": {
+    "jose": "^6.3.1",
+    "viem": "^2.58.13"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

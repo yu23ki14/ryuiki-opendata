@@ -36,6 +36,8 @@ Rules that must hold are enforced by hooks/scripts, not just by this text. When 
 
 State 3–7 acceptance criteria that a machine or a quick manual check can decide (test names, commands, output files, numeric tolerances such as "相模川 area within ±5% of the published value"). If only the user can decide something (licence calls, ID scheme, thresholds), ask once, up front, with every open question together.
 
+When the code depends on an API another repo is building in parallel (KUKAN, Toban), read that repo's branch and ADR before coding against it, not only the issue you wrote: #56 was first written against an activity API shape that KUKAN's ADR-075 had already replaced.
+
 ### 3. Implement → verify → fix (the loop)
 
 - `scripts/verify.sh` is the Definition of Done. It diffs against `origin/main`, runs Biome, and for every changed package **and every package depending on it** runs that package's `verify` script, or else its `typecheck` + `test`. Packages are discovered from `pnpm-workspace.yaml`; give a package special checks via a `verify` script in its `package.json`, not by editing `verify.sh`. `--list` shows the plan, `--all` runs everything.
@@ -93,6 +95,7 @@ Each workspace package has its own `AGENTS.md`. **Read the relevant one before w
 - `pkgs/map-preview/AGENTS.md` — Vite + React + MapLibre viewer that overlays watershed GeoJSON outputs on a MapTiler base map; local dev, or a static Vercel deploy of `data/watersheds/`
 - `pkgs/generate-watershed-polygon/AGENTS.md` — Python/uv pipeline: J-FlwDir → nested watershed polygons + provisional IDs for all of Japan, and GeoParquet/PMTiles
 - `pkgs/catalog-factory/AGENTS.md` — remote MCP (Vercel Functions) for registering watershed data as private KUKAN drafts: the guide, the authoritative watershed polygon, and the caller's KUKAN token
+- `pkgs/toban-bridge/AGENTS.md` — KUKAN ↔ Toban bridge (#45): links a KUKAN user to a Toban wallet, and on each published dataset gives its creator the contributor role and a THX (Vercel Functions + Cron)
 - `pkgs/watershed-api/AGENTS.md` — REST API (`/v0`) + MCP (`/mcp`, stdio) that resolve watershed IDs by ID, name and location; Vercel Functions reading the released PMTiles by Range
 - `agent-plugins/AGENTS.md` — plugins we distribute (Agent Plugins + Claude Code formats; the root `.claude-plugin/marketplace.json` lists them): `ryuiki-data-catalog` (read: watershed resolver + KUKAN's read MCP, search skill) and `ryuiki-data-factory` (watershed resolver + factory MCP, registration skill)
 
@@ -106,6 +109,7 @@ pnpm map-preview dev      # → pkgs/map-preview: http://localhost:5174
 pnpm generate-watershed-polygon build:japan    # → data/watersheds/japan/ (+ local out/japan/)
 pnpm watershed-api dev    # → pkgs/watershed-api: http://localhost:5175/v0/meta, /mcp
 pnpm catalog-factory dev  # → pkgs/catalog-factory: http://localhost:5176/mcp
+pnpm toban-bridge dev     # → pkgs/toban-bridge: http://localhost:5177/connect
 pnpm agent-plugins test   # → agent-plugins: checks the distributed plugins
 pnpm verify               # = scripts/verify.sh
 ```
@@ -127,5 +131,5 @@ pnpm verify               # = scripts/verify.sh
 - ✔ A root `package.json` alias (`"<alias>": "pnpm --filter <name>"`).
 - ✔ An entry under "Per-package guides" above.
 - ✔ Python: `pyproject.toml` with a committed `uv.lock`.
-- Gitignored env files → add to `ENV_FILES` in `scripts/claude-worktree-create.sh`, and ship an `.env.example`.
+- Gitignored env files → add to `ENV_FILES` in `scripts/worktree-setup.sh`, and ship an `.env.example`.
 - Generated or build-output directories → `.gitignore` (Biome follows it).
