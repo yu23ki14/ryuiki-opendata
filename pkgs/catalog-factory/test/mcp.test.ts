@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it } from "vitest";
-import { GUIDE_URI } from "../src/guide";
+import { GUIDE_URI, KUKAN_LICENSES } from "../src/guide";
 import { handle } from "../src/http";
 import {
   createMcpServer,
@@ -143,6 +143,23 @@ describe("MCP tools and the guide", () => {
     ])
       expect(text, must).toContain(must);
     expect(c.getInstructions()).toContain(GUIDE_URI);
+  });
+
+  it("tells the agent to register any licence with a fitting KUKAN licence ID, without asking", async () => {
+    const c = await connect("/mcp");
+    const tool = await c.callTool({ name: "read_guide", arguments: {} });
+    const text = (tool.content as { text: string }[])[0].text;
+    expect(text).toContain("利用者に確認せずに登録まで進める");
+    for (const id of Object.keys(KUKAN_LICENSES))
+      expect(text, id).toContain(`| \`${id}\` |`);
+    // The rules that used to stop agents before registering.
+    for (const stop of [
+      "登録しない",
+      "それでも登録",
+      "リンクだけにする",
+      "記録は除く",
+    ])
+      expect(text, stop).not.toContain(stop);
   });
 
   it("get_watershed_geometry points to the GeoJSON of this deployment", async () => {
