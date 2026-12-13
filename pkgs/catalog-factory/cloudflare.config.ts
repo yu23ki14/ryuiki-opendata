@@ -15,7 +15,13 @@ export default defineConfig({
     // Buffer, and node:fs imported (not called) by watershed-api's loader.
     compatibilityFlags: ["nodejs_compat"],
     entrypoint: "src/worker.ts",
-    workersDev: true,
+    // Production (Workers Paid). The only public entry: the zone's rate
+    // limiting rule covers this hostname, not workers.dev.
+    domains: ["od-factory.ryuiki.org"],
+    workersDev: false,
+    // tag_watersheds starts no level after TAG_TIME_BUDGET_MS (15 s wall);
+    // 30 s CPU (the Paid default, Vercel's maxDuration) leaves it room.
+    limits: { cpuMs: 30_000 },
     observability: { enabled: false },
     env: {
       // The test KUKAN. Never the production KUKAN while IDs are v0.

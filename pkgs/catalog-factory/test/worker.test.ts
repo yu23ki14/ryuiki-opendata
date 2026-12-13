@@ -17,6 +17,10 @@ describe("cloudflare.config.ts", () => {
         name: "ryuiki-catalog-factory",
         entrypoint: "src/worker.ts",
         compatibilityFlags: ["nodejs_compat"],
+        // One public entry, behind the zone's rate limit (AGENTS.md > Deploy).
+        domains: ["od-factory.ryuiki.org"],
+        workersDev: false,
+        limits: { cpuMs: 30_000 },
         env: {
           KUKAN_URL: { type: "text", value: "https://catalog.ryuiki.org" },
         },
