@@ -1,0 +1,95 @@
+name: Deploy (Cloudflare Workers)
+
+# Every push to main deploys the products whose code changed: the workspace
+# packages with a `deploy` script that scripts/verify.sh would check for the
+# pushed range (changed packages and the packages that depend on them).
+# scripts/deploy-plan.sh decides; see AGENTS.md > Deploy. No product is named
+# here, so a new Worker package only needs a `deploy` script.
+#
+# A manual run (Actions > Deploy > Run workflow, or `gh workflow run
+# deploy.yml`) redeploys every product.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      products: ${{ steps.plan.outputs.products }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: plan
+        run: scripts/deploy-plan.sh
+        env:
+          BEFORE: ${{ github.event.before }}
+          DEPLOY_ALL: ${{ github.event_name == 'workflow_dispatch' }}
+
+  deploy:
+    needs: plan
+    if: needs.plan.outputs.products != '[]'
+    name: deploy ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    # Holds CLOUDFLARE_API_TOKEN, MAPTILER_KEY and CLOUDFLARE_ACCOUNT_ID; only
+    # main may use it. Add required reviewers there to gate deploys.
+    environment: production
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.products) }}
+    # One deploy per Worker at a time; a newer push waits instead of cancelling
+    # a deploy halfway. Each job deploys the current head of main (not the
+    # pushed commit), so a job that runs late never puts older code back.
+    concurrency:
+      group: deploy-${{ matrix.dir }}
+      cancel-in-progress: false
+    env:
+      CF_SEND_TELEMETRY: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify
+        run: |
+          if node -e 'process.exit(require("./" + process.argv[1] + "/package.json").scripts?.verify ? 0 : 1)' "$DIR"; then
+            pnpm --filter "$NAME" run verify
+          else
+            pnpm --filter "$NAME" run --if-present typecheck
+            pnpm --filter "$NAME" run --if-present test
+          fi
+        env:
+          DIR: ${{ matrix.dir }}
+          NAME: ${{ matrix.name }}
+      # `run deploy`: plain `pnpm deploy` is pnpm's own command.
+      - name: Deploy
+        run: pnpm --filter "$NAME" run deploy
+        env:
+          NAME: ${{ matrix.name }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          # Build-time key baked into map-preview's bundle (public in the page).
+          VITE_MAPTILER_KEY: ${{ matrix.dir == 'pkgs/map-preview' && secrets.MAPTILER_KEY || '' }}
+          # toban-bridge's Cron schedule; unset = its default (*/15 * * * *).
+          SYNC_SCHEDULE: ${{ vars.SYNC_SCHEDULE }}

@@ -20,6 +20,8 @@
 #   scripts/verify.sh            # affected checks only
 #   scripts/verify.sh --all      # every package (slow)
 #   scripts/verify.sh --list     # print the plan without running it
+#   scripts/verify.sh --affected # print the affected packages ("dir<TAB>name"), run nothing
+#                                # (the deploy workflow, .github/workflows/deploy.yml, uses it)
 #
 # Used by humans, the Claude Code Stop hook (.claude/hooks/stop-verify.sh),
 # the /execute skill, and CI (.github/workflows/check.yml).
@@ -35,12 +37,13 @@ if [ -z "${RYUIKI_VERIFY_LOCKED:-}" ] && command -v flock >/dev/null; then
   exec flock "$(git rev-parse --absolute-git-dir)/ryuiki-verify.lock" "$0" "$@"
 fi
 
-ALL=0; LIST=0
+ALL=0; LIST=0; AFFECTED=0
 for arg in "$@"; do
   case "$arg" in
     --all) ALL=1 ;;
     --list) LIST=1 ;;
-    *) echo "usage: $0 [--all] [--list]" >&2; exit 64 ;;
+    --affected) AFFECTED=1 ;;
+    *) echo "usage: $0 [--all] [--list] [--affected]" >&2; exit 64 ;;
   esac
 done
 
@@ -95,6 +98,7 @@ done
 add "biome" "npx biome check --no-errors-on-unmatched --files-ignore-unknown=true ."
 
 # --- 2. Workspace packages ---------------------------------------------------
+CHANGED_DIRS=""
 if [ $ALL -eq 1 ]; then
   TARGETS=$ALL_PKGS
 else
@@ -109,6 +113,14 @@ else
   for d in $CHANGED_DIRS; do FILTERS+=(--filter "...{$d}"); done
   TARGETS=""
   [ ${#FILTERS[@]} -gt 0 ] && TARGETS=$(pkg_table "${FILTERS[@]}")
+fi
+if [ $AFFECTED -eq 1 ]; then
+  if [ -n "$CHANGED_DIRS" ] && [ -z "$TARGETS" ]; then
+    echo "verify: packages changed ($CHANGED_DIRS) but pnpm listed none" >&2
+    exit 1
+  fi
+  [ -n "$TARGETS" ] && cut -f1,2 <<<"$TARGETS"
+  exit 0
 fi
 
 while IFS=$'\t' read -r _ name scripts; do
