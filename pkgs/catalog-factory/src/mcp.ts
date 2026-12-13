@@ -135,7 +135,9 @@ function registerWriteTools(server: McpServer, ctx: RequestContext) {
         notes: z
           .string()
           .min(1)
-          .describe("説明。credit と同じ出典の文を含める"),
+          .describe(
+            "説明。データセットを探す人が読む：何のデータか（対象・件数・期間・場所）、使う人がつまずく注意、使いどころ。流域 ID・ライセンス・列の一覧・手順・出典は書かない（手引きの「説明（notes）」）",
+          ),
         license_id: z
           .string()
           .optional()
@@ -185,7 +187,9 @@ function registerWriteTools(server: McpServer, ctx: RequestContext) {
         description: z
           .string()
           .optional()
-          .describe("リソースの説明（列の説明など）"),
+          .describe(
+            "リソースの説明：そのファイルの中身（件数、列とその意味・単位、座標の扱い）",
+          ),
         resource_id: z.string().optional().describe("入れ直す既存のリソース"),
       },
       annotations: writes,

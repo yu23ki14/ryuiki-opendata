@@ -166,6 +166,21 @@ describe("MCP tools and the guide", () => {
       expect(text, stop).not.toContain(stop);
   });
 
+  it("asks for notes written for finding the dataset, not copies of other fields", async () => {
+    const c = await connect("/mcp");
+    const tool = await c.callTool({ name: "read_guide", arguments: {} });
+    const text = (tool.content as { text: string }[])[0].text;
+    for (const must of [
+      "### 説明（notes）",
+      "ベクトル化",
+      "使いどころ",
+      "書かないこと",
+    ])
+      expect(text, must).toContain(must);
+    for (const gone of ["と同じ出典の文", "説明の冒頭"])
+      expect(text, gone).not.toContain(gone);
+  });
+
   it("get_watershed_geometry points to the GeoJSON of this deployment", async () => {
     const c = await connect("/mcp");
     const r = await c.callTool({
