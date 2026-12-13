@@ -22,6 +22,7 @@ log() { { echo "$*" > "$TTY"; } 2>/dev/null || true; }
 ENV_FILES=(
   ".claude/settings.local.json"
   "pkgs/map-preview/.env.local"
+  "pkgs/toban-bridge/.env"
 )
 for f in "${ENV_FILES[@]}"; do
   if [ -f "${REPO_PATH}/$f" ]; then

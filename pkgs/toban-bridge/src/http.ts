@@ -1,0 +1,91 @@
+/** Routes: `/connect` (GET page, POST form) and `/api/sync` (Vercel Cron). */
+
+import { timingSafeEqual } from "node:crypto";
+import { viemChain } from "./chain";
+import {
+  ConfigError,
+  connectConfig,
+  type Env,
+  type SyncConfig,
+  syncConfig,
+} from "./config";
+import { connect, connectPage } from "./connect";
+import { IdentityClient } from "./identity";
+import { type Fetch, KukanClient } from "./kukan";
+import { type SyncDeps, sync } from "./sync";
+
+export type Overrides = {
+  fetch?: Fetch;
+  /** Replace the chain built from the config (tests). */
+  chain?: SyncDeps["chain"];
+};
+
+/** Vercel functions stop at maxDuration (60 s): leave room to finish one dataset. */
+export const SYNC_BUDGET_MS = 40_000;
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+    },
+  });
+
+function authorized(request: Request, secret: string): boolean {
+  const got = Buffer.from(request.headers.get("authorization") ?? "");
+  const want = Buffer.from(`Bearer ${secret}`);
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+
+export async function handle(
+  request: Request,
+  env: Env,
+  o: Overrides = {},
+): Promise<Response> {
+  const { pathname } = new URL(request.url);
+  const method = request.method;
+  try {
+    if (pathname === "/" && method === "GET")
+      return new Response(null, {
+        status: 302,
+        headers: { location: "/connect" },
+      });
+    if (pathname === "/connect") {
+      if (method === "GET") return connectPage();
+      if (method === "POST")
+        return await connect(request, connectConfig(env), o.fetch);
+      return json(405, { error: "method_not_allowed" });
+    }
+    if (pathname === "/api/sync") {
+      if (method !== "GET") return json(405, { error: "method_not_allowed" });
+      const config: SyncConfig = syncConfig(env);
+      if (!authorized(request, config.cronSecret))
+        return json(401, { error: "unauthorized" });
+      const result = await sync({
+        kukan: new KukanClient(
+          config.kukan.apiUrl,
+          config.kukan.token,
+          o.fetch,
+        ),
+        identity: new IdentityClient(
+          config.identity.url,
+          config.identity.lookupSecret,
+          o.fetch,
+        ),
+        chain: o.chain ?? viemChain(config.chain),
+        config,
+        budgetMs: SYNC_BUDGET_MS,
+      });
+      const errors = result.outcomes.filter((x) => x.status === "error").length;
+      return json(errors ? 500 : 200, result);
+    }
+    return json(404, { error: "not_found" });
+  } catch (e) {
+    // Config errors name the missing variable, never its value.
+    if (e instanceof ConfigError)
+      return json(503, { error: "not_configured", detail: e.message });
+    console.error(e instanceof Error ? e.message : "error");
+    return json(500, { error: "internal_error" });
+  }
+}
