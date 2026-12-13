@@ -30,7 +30,7 @@ pnpm watershed-api deploy:worker       # deploys ryuiki-watershed-api (cf profil
 - `src/tiles.ts` — `PMTilesReader`: decodes the `watersheds` layer to lon/lat polygons. Boundary segments lying wholly in the tile buffer (clip edges) are dropped for distances.
 - `src/load.ts` — builds the service from the repo's `data/watersheds/japan/`; PMTiles from the release pinned in `release.json`, read by HTTP Range (nothing is downloaded whole). `bytes`/`sha256` there are for humans bumping the pin; they are not checked at runtime.
 - `src/vercel/functions.ts` — the function entries; the CSV/JSON are inlined into the bundle (`loader: text`), so nothing is read from disk. `scripts/build.mjs` writes the routes (`/v0/*` → `/api/v0?__path=*`, `/mcp` → `/api/mcp`); `src/node.ts` adapts Node (req, res) to Web Request/Response for these and for `scripts/serve.ts` (catalog-factory imports it too).
-- `src/worker.ts` + `cloudflare.config.ts` — the Worker: same routes plus `/` (the landing page). The CSVs are imported `with { type: "text" }` (esbuild), `public/index.html` by Wrangler's `.html` rule; `vitest.config.ts` mimics both. Each request gets `service.withTiles(reader.scoped())`: workerd refuses to settle one request's I/O promise in another, so `PMTilesReader` shares only settled tiles/directories (`SettledCache`) between requests and keeps reads in flight per reader.
+- `src/worker.ts` + `cloudflare.config.ts` — the Worker: same routes plus `/` (the landing page). The CSVs are imported `with { type: "text" }` (esbuild), `public/index.html` by Wrangler's `.html` rule; `vitest.config.ts` mimics both. Each request gets `service.withTiles(reader.scoped())`: workerd refuses to settle one request's I/O promise in another, so `PMTilesReader` shares only settled tiles (256) and directories (128) (`SettledCache`) between requests, and keeps reads in flight and its `FetchSource` per reader. `scripts/check-worker.mjs` only bundles the Worker; it runs in workerd only under `dev:worker` and after a deploy.
 
 ## How queries use the tiles
 
@@ -51,17 +51,17 @@ Worker `ryuiki-watershed-api` on the ryuiki Cloudflare account (`cf` profile `ry
 
 It stays off `resolver.ryuiki.org` because the account is on Workers **Free** (10 ms CPU, 50 subrequests per request), measured 2026-12-13 (CPU ms, p50 / max over 8–16 requests, max = a cold isolate or uncached tiles):
 
-| request                                                           | CPU p50 / max |
-| ----------------------------------------------------------------- | ------------- |
-| `/`, `/v0/meta` (warm), `/v0/openapi.json`, `/v0/watersheds/{id}` | 0 / 1         |
-| first request of an isolate (parses `watershed_ids.csv`)          | ~120          |
-| `/v0/watersheds?q=`                                               | 4 / 6         |
-| `/v0/locate`                                                      | 1–4 / 48      |
-| `POST /mcp` (`tools/list`, `find_watershed_by_location`)          | 3 / 29        |
-| `POST /v0/intersect`                                              | 2–6 / 412     |
-| `/v0/watersheds/{id}/geometry`                                    | 19–104 / 387  |
+| request                                                                                                                               | CPU p50 / max |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `/`, `/v0/meta` (warm), `/v0/openapi.json`, `/v0/watersheds/{id}`                                                                     | 0 / 1         |
+| first request of an isolate (parses `watershed_ids.csv`; building the index at module scope instead still put 240 ms on that request) | 120–240       |
+| `/v0/watersheds?q=`                                                                                                                   | 4 / 6         |
+| `/v0/locate`                                                                                                                          | 1–4 / 48      |
+| `POST /mcp` (`tools/list`, `find_watershed_by_location`)                                                                              | 3 / 29        |
+| `POST /v0/intersect`                                                                                                                  | 2–6 / 412     |
+| `/v0/watersheds/{id}/geometry`                                                                                                        | 19–104 / 387  |
 
-Geometry of a level-1 basin (`830307`) needs more than 50 subrequests (up to 32 tiles plus directories, and each GitHub release download is a redirect, which counts twice), so it is a 502 `upstream_error` on Free; a level-4 unit fails the same way on a cold isolate. No request hit error 1102 in these runs, but that is Cloudflare's leniency, not headroom. Moving the domain needs Workers Paid (or fewer, cheaper reads); then add `domains: ["resolver.ryuiki.org"]` to `cloudflare.config.ts`, delete the CNAME to Vercel first (`cf deploy` only creates the record when the hostname has none), deploy, and compare with the Vercel deploy. Rollback: remove `domains`, redeploy, recreate the CNAME.
+Geometry of a level-1 basin (`830307`) needs more than 50 subrequests (up to 32 tiles plus directories, and each GitHub release download is a redirect, which counts twice), so it is a 502 `upstream_error` on Free; a level-4 unit fails the same way on a cold isolate. No request hit error 1102 in these runs, but that is Cloudflare's leniency, not headroom. Moving the domain needs Workers Paid (or fewer, cheaper reads); then add `domains: ["resolver.ryuiki.org"]` to `cloudflare.config.ts`, delete the CNAME to Vercel first (`cf deploy` only creates the record when the hostname has none; the hostname is down until the deploy finishes), deploy, and compare with the Vercel deploy. Rollback: remove `domains`, redeploy, confirm the custom domain is detached from the Worker (dashboard or the Workers domains API), recreate the CNAME.
 
 ## Invariants
 
