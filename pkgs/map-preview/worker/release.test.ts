@@ -95,6 +95,7 @@ describe("serveRelease", () => {
     );
     expect(bad.status).toBe(416);
     expect(bad.headers.get("content-range")).toBe("bytes */100");
+    expect(bad.headers.get("cache-control")).toBe("no-store");
     const post = await serveRelease(new Request(url, { method: "POST" }), pin, {
       fetch,
     });
@@ -113,6 +114,19 @@ describe("serveRelease", () => {
       fetch: upstream(101),
     });
     expect(whole.status).toBe(502);
+  });
+
+  it("is a 502 when GitHub cannot be reached", async () => {
+    const res = await serveRelease(
+      new Request(url, { headers: { range: "bytes=0-9" } }),
+      pin,
+      {
+        fetch: async () => {
+          throw new Error("network down");
+        },
+      },
+    );
+    expect(res.status).toBe(502);
   });
 
   it("caches each range and serves repeats from the cache", async () => {

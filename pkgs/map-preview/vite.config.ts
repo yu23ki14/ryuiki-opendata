@@ -24,7 +24,7 @@ const releasePin: ReleasePin = JSON.parse(
  * Layers at `/__layers/index.json` (list) and `/__layers/<id>` (file).
  * Dev: served live from the repo (with HTTP Range, which PMTiles needs), local
  * scratch outputs included.
- * Build: written into the static assets (dist/client): published
+ * Build: written into the static assets (Vite's client build): published
  * data/watersheds/ GeoJSON, and an index that also lists the release asset
  * pinned in release.json, which the Worker serves (worker/index.ts).
  */
@@ -102,7 +102,7 @@ function layers(): Plugin {
 
 export default defineConfig(({ command, mode }) => {
   // The public OSM tile servers must not back a public site, so a build for
-  // deploy (`pnpm map-preview deploy` sets MAP_PREVIEW_DEPLOY) needs the
+  // deploy (`pnpm map-preview run deploy` sets MAP_PREVIEW_DEPLOY) needs the
   // MapTiler key (see AGENTS.md). Local/CI builds may omit it.
   if (
     command === "build" &&
@@ -114,7 +114,8 @@ export default defineConfig(({ command, mode }) => {
     );
   }
   return {
-    plugins: [react(), layers(), cloudflare()],
+    // Unit tests (Vitest) need no Workers runtime.
+    plugins: [react(), layers(), ...(process.env.VITEST ? [] : [cloudflare()])],
     // maplibre-gl's ESM build loads its worker relative to its own file;
     // pre-bundling moves it into .vite/deps and the worker then fails to load.
     optimizeDeps: { exclude: ["maplibre-gl"] },

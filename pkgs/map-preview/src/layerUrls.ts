@@ -1,6 +1,7 @@
 /**
  * Where the viewer fetches layers. The dev server answers these paths from the
- * repo (vite.config.ts), and the static build writes the same paths into dist/,
+ * repo (vite.config.ts), and the build writes the same paths into the static
+ * assets (the release asset is served by the Worker, worker/index.ts),
  * so the app is identical in both.
  */
 export const LAYERS_BASE = "__layers";

@@ -1,6 +1,6 @@
 // The Worker's only job: serve the release asset pinned in release.json at
 // /__layers/release/<tag>/<asset>, by HTTP Range, from GitHub. Everything else
-// is a static asset (dist/), answered before the Worker runs.
+// is a static asset, answered before the Worker runs.
 //
 // No Node imports: this runs in the Workers runtime.
 
@@ -20,7 +20,7 @@ export type RangeCache = {
 
 export type ReleaseDeps = {
   fetch: typeof fetch;
-  /** Absent on workers.dev, where the Cache API does nothing. */
+  /** On workers.dev the Cache API is there but stores nothing. */
   cache?: RangeCache;
   waitUntil?: (p: Promise<unknown>) => void;
 };
@@ -63,10 +63,14 @@ export async function serveRelease(
     });
   const headers = headersFor(pin);
   const range = parseRange(req.headers.get("range") ?? undefined, pin.bytes);
-  if (range === "unsatisfiable") {
-    headers.set("content-range", `bytes */${pin.bytes}`);
-    return new Response(null, { status: 416, headers });
-  }
+  if (range === "unsatisfiable")
+    return new Response(null, {
+      status: 416,
+      headers: {
+        "content-range": `bytes */${pin.bytes}`,
+        "cache-control": "no-store",
+      },
+    });
   const { start, end } = range ?? { start: 0, end: pin.bytes - 1 };
   const length = end - start + 1;
   const status = range ? 206 : 200;
@@ -74,14 +78,24 @@ export async function serveRelease(
   if (range) headers.set("content-range", `bytes ${start}-${end}/${pin.bytes}`);
   if (req.method === "HEAD") return new Response(null, { status, headers });
 
-  // The Cache API keeps only full (200) responses, so each range is its own key.
-  const key = `${new URL(req.url).origin}${releasePath(pin)}?bytes=${start}-${end}`;
+  // The Cache API keeps only full (200) responses, so each range is its own
+  // key. The sha256 is in it so a re-pinned asset under the same tag never
+  // mixes with ranges of the old bytes.
+  const key = `${new URL(req.url).origin}${releasePath(pin)}?sha256=${pin.sha256}&bytes=${start}-${end}`;
   const hit = await deps.cache?.match(key);
   if (hit?.ok) return new Response(hit.body, { status, headers });
 
-  const upstream = await deps.fetch(releaseUrl(pin), {
-    headers: range ? { range: `bytes=${start}-${end}` } : {},
-  });
+  let upstream: Response;
+  try {
+    upstream = await deps.fetch(releaseUrl(pin), {
+      headers: range ? { range: `bytes=${start}-${end}` } : {},
+    });
+  } catch (e) {
+    return text(
+      502,
+      `upstream fetch failed (${releaseLayerId(pin)}): ${String(e)}`,
+    );
+  }
   const expected = range
     ? upstream.status === 206 &&
       upstream.headers.get("content-range") ===

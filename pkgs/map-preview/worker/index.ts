@@ -1,4 +1,4 @@
-// Worker entrypoint (cloudflare.config.ts). Static assets (dist/) are matched
+// Worker entrypoint (cloudflare.config.ts). Static assets are matched
 // first; only requests with no asset reach this, and of those only the pinned
 // release asset is answered (worker/release.ts), so this is not an open proxy.
 import pinJson from "../release.json";
