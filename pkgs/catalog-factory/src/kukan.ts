@@ -239,6 +239,13 @@ export class KukanClient {
       const res = await this.raw("GET", `${path}/json`, undefined, { signal });
       if (res.ok) return parseJson(await boundedText(res, maxBytes));
       const err = await kukanError(res);
+      // KUKAN serves /json only for JSON and GeoJSON resources.
+      if (err.status === 415)
+        throw new ResourceUnreadable(
+          400,
+          "not_geojson",
+          "resource_id には GeoJSON のリソースを渡す（KUKAN がこのリソースを JSON として返さない。形式が GeoJSON・JSON でないか、形式が決まっていない）。GeoJSON なら .geojson のファイル名でアップロードし直す。表のデータなら、範囲を表す GeoJSON をアップロードして渡すか、geojson で渡す",
+        );
       if (err.status !== 413 && err.status < 500) throw err;
       const dl = await this.raw("GET", `${path}/download`, undefined, {
         signal,

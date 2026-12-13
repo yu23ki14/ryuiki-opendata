@@ -92,7 +92,17 @@ function pos(p: Position): Pos {
   return [x, y];
 }
 
-/** Points, lines and polygons of a GeoJSON Geometry, Feature or FeatureCollection. */
+/** A polygon's non-empty rings, or null when its outer ring is empty. */
+function polygonOf(rings: Position[][]): Polygon | null {
+  const out = rings.filter((r) => r.length > 0).map((r) => r.map(pos));
+  return rings[0]?.length ? out : null;
+}
+
+/**
+ * Points, lines and polygons of a GeoJSON Geometry, Feature or
+ * FeatureCollection. Empty parts (a LineString or ring with no positions, a
+ * Polygon with an empty outer ring) carry no location and are dropped.
+ */
 export function toShapes(input: unknown): Shapes {
   const out: Shapes = { points: [], lines: [], polygons: [] };
   const add = (g: Geometry | null) => {
@@ -106,17 +116,21 @@ export function toShapes(input: unknown): Shapes {
         for (const c of g.coordinates) out.points.push(pos(c));
         return;
       case "LineString":
-        out.lines.push(g.coordinates.map(pos));
+        if (g.coordinates.length) out.lines.push(g.coordinates.map(pos));
         return;
       case "MultiLineString":
-        for (const l of g.coordinates) out.lines.push(l.map(pos));
+        for (const l of g.coordinates) if (l.length) out.lines.push(l.map(pos));
         return;
-      case "Polygon":
-        out.polygons.push(g.coordinates.map((r) => r.map(pos)));
+      case "Polygon": {
+        const p = polygonOf(g.coordinates);
+        if (p) out.polygons.push(p);
         return;
+      }
       case "MultiPolygon":
-        for (const p of g.coordinates)
-          out.polygons.push(p.map((r) => r.map(pos)));
+        for (const rings of g.coordinates) {
+          const p = polygonOf(rings);
+          if (p) out.polygons.push(p);
+        }
         return;
       case "GeometryCollection":
         g.geometries.forEach(add);

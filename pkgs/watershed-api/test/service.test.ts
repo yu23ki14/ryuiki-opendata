@@ -368,6 +368,37 @@ describe("geo", () => {
       1,
     );
   });
+  it("toShapes drops empty parts, which carry no location", () => {
+    const s = toShapes({
+      type: "GeometryCollection",
+      geometries: [
+        { type: "LineString", coordinates: [] },
+        {
+          type: "MultiLineString",
+          coordinates: [
+            [],
+            [
+              [0, 0],
+              [1, 1],
+            ],
+          ],
+        },
+        { type: "Polygon", coordinates: [[]] },
+        { type: "Polygon", coordinates: [] },
+        { type: "MultiPolygon", coordinates: [[], [rect(0, 0, 1, 1), []]] },
+      ],
+    });
+    expect(s.lines).toEqual([
+      [
+        [0, 0],
+        [1, 1],
+      ],
+    ]);
+    expect(s.polygons).toEqual([[rect(0, 0, 1, 1)]]);
+    expect(() => toShapes({ type: "LineString", coordinates: [] })).toThrow(
+      "no geometry",
+    );
+  });
   it("shape intersection", () => {
     expect(
       shapesIntersectPolygon(

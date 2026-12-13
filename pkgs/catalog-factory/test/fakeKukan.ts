@@ -175,8 +175,11 @@ export class FakeKukan {
         return json(200, meta);
       }
       if (method === "POST" && sub === "/upload-url") {
+        // KUKAN takes the format from the file name.
+        const ext = /\.([a-z0-9]+)$/i.exec(body.filename)?.[1].toLowerCase();
         r.format =
-          r.format ?? (/\.geojson$/i.test(body.filename) ? "GeoJSON" : null);
+          r.format ??
+          (ext === "geojson" ? "GeoJSON" : ext ? ext.toUpperCase() : null);
         r.mimetype = body.contentType;
         return json(200, {
           upload_url: `https://s3.test/kukan-dev/${r.id}?X-Amz-Signature=x`,
@@ -196,6 +199,9 @@ export class FakeKukan {
       }
       if (method === "GET" && sub === "/json") {
         if (r.body === undefined) return problem(404, "NOT_FOUND");
+        // KUKAN serves /json only for JSON and GeoJSON.
+        if (r.format && !/^(geo)?json$/i.test(r.format))
+          return problem(415, "UNSUPPORTED_MEDIA_TYPE");
         // KUKAN's preview has a size limit, and a proxy in front may give up.
         if (this.jsonFailure) return problem(this.jsonFailure, "Bad Gateway");
         return json(200, JSON.parse(r.body));
