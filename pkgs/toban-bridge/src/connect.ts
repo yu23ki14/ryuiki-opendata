@@ -7,7 +7,7 @@
  */
 
 import type { ConnectConfig } from "./config";
-import { type Fetch, KukanClient, KukanError } from "./kukan";
+import { type Fetch, globalFetch, KukanClient, KukanError } from "./kukan";
 import { signVerifierToken } from "./verifier";
 
 const HEADERS = {
@@ -53,7 +53,7 @@ export function connectPage(): Response {
 export async function connect(
   request: Request,
   config: ConnectConfig,
-  fetcher: Fetch = fetch,
+  fetcher: Fetch = globalFetch,
 ): Promise<Response> {
   let token = "";
   try {

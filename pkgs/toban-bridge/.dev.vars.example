@@ -1,4 +1,6 @@
-# pkgs/toban-bridge — copy to .env for `pnpm toban-bridge dev`. Never commit .env.
+# pkgs/toban-bridge — copy to .dev.vars for `pnpm toban-bridge dev` (cf dev).
+# Never commit .dev.vars. On the deployed Worker these are secrets
+# (`cf workers secrets update`), except the plain vars in cloudflare.config.ts.
 # See AGENTS.md for what each one means. Values marked (未決) depend on
 # decisions #45 has not made yet; nothing in the code assumes them.
 
@@ -33,8 +35,10 @@ THX_AMOUNT=
 THANKS_TOKEN_ADDRESS=
 # Test-network key only; production moves to Turnkey (see AGENTS.md).
 BRIDGE_PRIVATE_KEY=
+# Only for a manual `GET /api/sync` (Authorization: Bearer ...); the Cron
+# Trigger does not use it.
 CRON_SECRET=
-# How often /api/sync runs (UTC cron, read at build time; redeploy to change).
-SYNC_SCHEDULE=*/15 * * * *
+# SYNC_SCHEDULE (how often the Cron Trigger runs) is not read here: set it in
+# the shell of `pnpm toban-bridge deploy` (see AGENTS.md > Deploy).
 # Keep well above the SYNC_SCHEDULE interval.
 LOOKBACK_HOURS=168

@@ -9,6 +9,12 @@
  */
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+/**
+ * The global fetch, called unbound: workerd throws "Illegal invocation" when
+ * `fetch` is called as a method (`this.fetcher(...)`), Node does not.
+ */
+export const globalFetch: Fetch = (input, init) => fetch(input, init);
 export type Extras = Record<string, unknown>;
 
 export type KukanUser = {
@@ -80,7 +86,7 @@ export class KukanClient {
   constructor(
     private readonly apiUrl: string,
     private readonly token: string,
-    private readonly fetcher: Fetch = fetch,
+    private readonly fetcher: Fetch = globalFetch,
   ) {}
 
   private async call<T>(method: string, path: string, body?: unknown) {

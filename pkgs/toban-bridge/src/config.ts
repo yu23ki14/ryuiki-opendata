@@ -48,7 +48,6 @@ export type SyncConfig = {
   /** Undefined → no THX, only the role (#45 item 4 is undecided). */
   thanks?: ThanksConfig;
   lookbackHours: number;
-  cronSecret: string;
 };
 
 export class ConfigError extends Error {}
@@ -147,6 +146,10 @@ export function syncConfig(env: Env): SyncConfig {
     },
     thanks: thanks(env),
     lookbackHours,
-    cronSecret: need(env, "CRON_SECRET"),
   };
+}
+
+/** Only the manual `GET /api/sync` needs it; the Cron Trigger calls `scheduled()`. */
+export function cronSecret(env: Env): string {
+  return need(env, "CRON_SECRET");
 }

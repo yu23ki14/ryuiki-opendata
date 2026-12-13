@@ -47,6 +47,17 @@ describe("/api/sync", () => {
     expect(await res.json()).toMatchObject({ outcomes: [], truncated: false });
   });
 
+  it("is 503, not open, when CRON_SECRET is missing", async () => {
+    const { CRON_SECRET: _, ...env } = ENV;
+    for (const authorization of ["Bearer ", "Bearer undefined", ""]) {
+      const res = await sync({ authorization }, env);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({
+        detail: "CRON_SECRET is not set",
+      });
+    }
+  });
+
   it("is 503 when a setting is missing", async () => {
     const { RPC_URL: _, ...env } = ENV;
     const res = await sync({ authorization: "Bearer cron-secret" }, env);

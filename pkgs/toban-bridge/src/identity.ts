@@ -5,7 +5,7 @@
  */
 
 import { type Address, getAddress, isAddress } from "viem";
-import type { Fetch } from "./kukan";
+import { type Fetch, globalFetch } from "./kukan";
 
 export const KUKAN_PROVIDER = "kukan";
 
@@ -13,7 +13,7 @@ export class IdentityClient {
   constructor(
     private readonly url: string,
     private readonly lookupSecret: string,
-    private readonly fetcher: Fetch = fetch,
+    private readonly fetcher: Fetch = globalFetch,
   ) {}
 
   /** The wallet bound to a KUKAN user, or null when they have not connected. */
