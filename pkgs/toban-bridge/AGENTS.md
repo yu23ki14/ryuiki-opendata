@@ -17,8 +17,8 @@ Node 24 + TypeScript (strict), one Cloudflare Worker (`cloudflare.config.ts`, de
 pnpm toban-bridge dev          # cf dev → http://localhost:5177/connect (reads pkgs/toban-bridge/.dev.vars)
 pnpm toban-bridge test
 pnpm toban-bridge verify       # typecheck + test (offline, no Cloudflare login)
-pnpm toban-bridge deploy:dry   # bundle and list the bindings, upload nothing
-pnpm toban-bridge deploy       # → ryuiki-toban-bridge (needs the Cloudflare login, below)
+pnpm toban-bridge run deploy:dry # bundle and list the bindings, upload nothing
+pnpm toban-bridge run deploy       # → ryuiki-toban-bridge (needs the Cloudflare login, below)
 ```
 
 Settings are in `.dev.vars.example` (copy to `.dev.vars`); a missing one is a 503 naming it, and the Cron Trigger logs `{"sync":"not_configured","detail":"<VAR> is not set"}` instead of throwing. `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:5177/api/sync` runs one sync by hand; `curl "http://localhost:5177/cdn-cgi/local/scheduled?cron=*/15+*+*+*+*"` runs `scheduled()` locally.
@@ -29,7 +29,7 @@ Settings are in `.dev.vars.example` (copy to `.dev.vars`); a missing one is a 50
 - Plain vars (in `cloudflare.config.ts`): `KUKAN_API_URL` and `KUKAN_SITE_URL` = `https://catalog.ryuiki.org`, `TOBAN_APP_URL` = `https://toban.xyz`, `TOBAN_IDENTITY_URL` = `https://toban-identity-base.kawabeyuki23.workers.dev`. The bridge talks to Toban on **Base** (decided 2026-12-13). Toban is generalizing its Discord `/connect` page to every provider; until `/connect/kukan` exists the redirect lands on a missing page.
 - Secrets on the Worker: `VERIFIER_PRIVATE_KEY` — the Base key pair in Keeper (Toban folder, "toban-bridge KUKAN verifier key (base)"), whose public key is the Base identity's `KUKAN_VERIFIER_PUBLIC_KEY`; `TOBAN_LOOKUP_SECRET` — Keeper "CF lookup read secret", the Base identity's `LOOKUP_READ_SECRET`. Replace both from Keeper, never generate new ones without changing Toban's side too.
 - Secrets (`cf workers secrets update <NAME> --worker ryuiki-toban-bridge --type secret_text < file` — the value is read from stdin, so it stays out of shell history; secrets are kept across deploys): `VERIFIER_PRIVATE_KEY` and `TOBAN_LOOKUP_SECRET` are set from Keeper (above). Everything else for the sync (`KUKAN_API_TOKEN`, `CHAIN_ID`, `RPC_URL`, `HATS_*`, `CONTRIBUTOR_HAT_ID`, `BRIDGE_PRIVATE_KEY`, `THX_*`, `CRON_SECRET`) is unset until #45 decides it, so the cron only logs `not_configured`.
-- `SYNC_SCHEDULE` (5-field UTC cron, default `*/15 * * * *`) is read by `cloudflare.config.ts` from the shell that runs the deploy: `SYNC_SCHEDULE="0 * * * *" pnpm toban-bridge deploy`. Every later deploy must pass it again, or it falls back to the default (the deploy output prints the `schedule:` it applied — check it). Keep `LOOKBACK_HOURS` well above its interval. The account is on the Workers Free plan: 5 Cron Triggers per account (shared with Toban), and 10 ms CPU per invocation. `POST /connect` uses 1–5 ms; a sync that signs transactions (secp256k1 in JS) may not fit, so check the cron's CPU time in Workers Logs once the sync is configured (Workers Paid lifts the limit to 30 s).
+- `SYNC_SCHEDULE` (5-field UTC cron, default `*/15 * * * *`) is read by `cloudflare.config.ts` from the shell that runs the deploy: `SYNC_SCHEDULE="0 * * * *" pnpm toban-bridge run deploy`. Every later deploy must pass it again, or it falls back to the default (the deploy output prints the `schedule:` it applied — check it). Keep `LOOKBACK_HOURS` well above its interval. The account is on Workers Paid (since 2026-12-13): 30 s CPU per invocation. `POST /connect` uses 1–5 ms; check the cron's CPU time in Workers Logs once the sync is configured (it signs transactions with secp256k1 in JS).
 - Logs: Workers Logs is on (`observability`); `cf observability tail --worker ryuiki-toban-bridge` streams them.
 
 ## Interfaces it depends on (built in other repos)

@@ -41,6 +41,6 @@ BRIDGE_PRIVATE_KEY=
 # Trigger does not use it.
 CRON_SECRET=
 # SYNC_SCHEDULE (how often the Cron Trigger runs) is not read here: set it in
-# the shell of `pnpm toban-bridge deploy` (see AGENTS.md > Deploy).
+# the shell of `pnpm toban-bridge run deploy` (see AGENTS.md > Deploy).
 # Keep well above the SYNC_SCHEDULE interval.
 LOOKBACK_HOURS=168
