@@ -1,4 +1,5 @@
-// Local Node HTTP server with the same routes as the Worker (src/worker.ts):
+// Local Node HTTP server with the routes of src/http.ts (the Worker also serves
+// the landing page at `/`; this server does not):
 // `pnpm catalog-factory dev` → http://localhost:5176/mcp, /geometry/<id>.geojson
 import http from "node:http";
 import { toNodeHandler } from "@ryuiki/watershed-api/src/node";
