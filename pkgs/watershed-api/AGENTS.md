@@ -4,20 +4,19 @@ The watershed reference service (issue #26): resolve watershed IDs by ID, name a
 
 ## Stack
 
-Node 24 + TypeScript (strict), Vercel Functions via the Build Output API (esbuild bundles, so Vercel never compiles our TypeScript: TS 7 has no compiler API and our imports have no extensions). The same code also builds as a Cloudflare Worker (`cf` CLI + Wrangler), deployed but not production (see Deploy). `pmtiles` + `@mapbox/vector-tile` read polygons, `polygon-clipping` stitches tile pieces, `@modelcontextprotocol/sdk` + `zod` for MCP. Tests: Vitest. `tsx` runs the local server and the stdio server.
+Node 24 + TypeScript (strict), deployed as a Cloudflare Worker (`cf` CLI, which bundles with Wrangler/esbuild; `nodejs_compat`). `pmtiles` + `@mapbox/vector-tile` read polygons, `polygon-clipping` stitches tile pieces, `@modelcontextprotocol/sdk` + `zod` for MCP. Tests: Vitest. `tsx` runs the local Node server and the stdio server.
 
 ## Commands (from the repo root)
 
 ```
-pnpm watershed-api dev          # http://localhost:5175/v0/meta, /mcp (same routes as the deploy)
+pnpm watershed-api dev          # the Worker in workerd: http://localhost:5175/v0/meta, /mcp, /
+pnpm watershed-api dev:node     # the same API routes as a Node server over the repo's data files (no `/`)
 pnpm watershed-api mcp:stdio    # MCP over stdio for local clients
 pnpm watershed-api typecheck
 pnpm watershed-api test         # Vitest, no network (in-memory PMTiles fixture)
-pnpm watershed-api build        # .vercel/output/ (Build Output v3): functions/api/{v0,mcp}.func, static/, config.json
-pnpm watershed-api verify       # typecheck + test + build + scripts/check-build.mjs (runs the built functions behind config.json's routes) + scripts/check-worker.mjs (bundles the Worker offline, ≤ 3 MB gzip)
-pnpm watershed-api dev:worker   # the Worker in workerd: http://localhost:5178
-pnpm watershed-api deploy:worker:dry   # Wrangler's bundle and size, no login
-pnpm watershed-api deploy:worker       # deploys ryuiki-watershed-api (cf profile ryuiki-od)
+pnpm watershed-api verify       # typecheck + test + scripts/check-worker.mjs (bundles the Worker offline, ≤ 3 MB gzip; does not run it)
+pnpm watershed-api deploy:dry   # Wrangler's bundle and size, no login
+pnpm watershed-api deploy       # deploys ryuiki-watershed-api to production (cf profile ryuiki-od)
 ```
 
 `WATERSHED_PMTILES=<URL or local file>` replaces the pinned release (e.g. a local `build:distribution` output).
@@ -29,8 +28,8 @@ pnpm watershed-api deploy:worker       # deploys ryuiki-watershed-api (cf profil
 - `src/watershedIndex.ts` — attribute index from `watershed_ids.csv` (+ `retired_ids.csv`): ancestors, children, search.
 - `src/tiles.ts` — `PMTilesReader`: decodes the `watersheds` layer to lon/lat polygons. Boundary segments lying wholly in the tile buffer (clip edges) are dropped for distances.
 - `src/load.ts` — builds the service from the repo's `data/watersheds/japan/`; PMTiles from the release pinned in `release.json`, read by HTTP Range (nothing is downloaded whole). `bytes`/`sha256` there are for humans bumping the pin; they are not checked at runtime.
-- `src/vercel/functions.ts` — the function entries; the CSV/JSON are inlined into the bundle (`loader: text`), so nothing is read from disk. `scripts/build.mjs` writes the routes (`/v0/*` → `/api/v0?__path=*`, `/mcp` → `/api/mcp`); `src/node.ts` adapts Node (req, res) to Web Request/Response for these and for `scripts/serve.ts` (catalog-factory imports it too).
-- `src/worker.ts` + `cloudflare.config.ts` — the Worker: same routes plus `/` (the landing page). The CSVs are imported `with { type: "text" }` (esbuild), `public/index.html` by Wrangler's `.html` rule; `vitest.config.ts` mimics both. Each request gets `service.withTiles(reader.scoped())`: workerd refuses to settle one request's I/O promise in another, so `PMTilesReader` shares only settled tiles (256) and directories (128) (`SettledCache`) between requests, and keeps reads in flight and its `FetchSource` per reader. `scripts/check-worker.mjs` only bundles the Worker; it runs in workerd only under `dev:worker` and after a deploy.
+- `src/worker.ts` + `cloudflare.config.ts` — the Worker: `/v0/*` → REST, `/mcp` → MCP, `/` → `public/index.html`; the CSV/JSON are inlined into the bundle, so nothing is read from disk. The CSVs are imported `with { type: "text" }` (esbuild), `public/index.html` by Wrangler's `.html` rule; `vitest.config.ts` mimics both. Each request gets `service.withTiles(reader.scoped())`: workerd refuses to settle one request's I/O promise in another, so `PMTilesReader` shares only settled tiles (256) and directories (128) (`SettledCache`) between requests, and keeps reads in flight and its `FetchSource` per reader. `scripts/check-worker.mjs` only bundles the Worker; it runs in workerd only under `dev` and after a deploy.
+- `src/node.ts` adapts Node (req, res) to Web Request/Response for `scripts/serve.ts`; catalog-factory imports it too.
 
 ## How queries use the tiles
 
@@ -39,29 +38,13 @@ pnpm watershed-api deploy:worker       # deploys ryuiki-watershed-api (cf profil
 - `geometry`: bbox from the coarsest tiles holding the unit (the level's min zoom, deeper for units too small to survive there), padded by 4× that zoom's tolerance (coarse outlines lie inside the true one), then pieces at the highest zoom with ≤ 32 tiles, each clipped to its tile and unioned. `tolerance_m` says how coarse it is.
 - A tile ID missing from the index → 500 `data_mismatch`: the PMTiles release and `watershed_ids.csv` are of different runs (`watersheds-japan-2026-12-01` still holds tile keys such as `n35e139-002`; `watersheds-japan-v0-2026-12-01` holds the codes). Whenever `watershed_ids.csv` changes, a human publishes a release from `build:distribution` on that merge and bumps `release.json` (tag, bytes, sha256 from `gh release view <tag> --json assets`) in the same PR.
 
-## Deploy (Vercel)
+## Deploy (Cloudflare Workers)
 
-Production: `https://resolver.ryuiki.org` (custom domain on the Vercel project). Links and plugin manifests use this domain, never `*.vercel.app`.
+Production: `https://resolver.ryuiki.org`, a Workers Custom Domain of Worker `ryuiki-watershed-api` (`domains` in `cloudflare.config.ts`; `workersDev: false`, so it is the only public entry). Links and plugin manifests use this domain. Account: the ryuiki Cloudflare account, `cf` profile `ryuiki-od` (`cf auth activate ryuiki-od <checkout>` once, or `--profile ryuiki-od`); it also runs Toban's Workers and `ryuiki-toban-bridge`, do not touch them. No bindings, vars or secrets; limits are the Workers Paid defaults (30 s CPU, 10,000 subrequests). Logs: Workers Logs (`observability`). Deploying publishes the v0 IDs: a human decides that.
 
-A separate Vercel project from `map-preview`: Root Directory `pkgs/watershed-api`, "Include files outside the root directory" on (the bundle inlines `../../data/watersheds/japan`), Framework Other, Node 24; `vercel.json` sets `pnpm build`, which leaves `.vercel/output/` for Vercel to deploy as-is. No secrets. Deploying publishes the v0 IDs: a human decides that.
+Moved from Vercel on 2026-12-13 (PR #62). Before the switch, every row of a comparison against the Vercel deploy matched in status and body (`/`, meta, openapi, get, 404, search, locate on land and at sea, intersect small/large/413, geometry of `830307` and `830307-5`, MCP `tools/list` and `tools/call`), except that geometry coordinates differ by ≤ 3e-14° (workerd's V8 Math vs Node 24's in the last bit; a local Node server matches Vercel exactly). CPU on Workers (ms, p50 / max; max = a cold isolate or uncached tiles): meta/get/openapi 0 / 1 (the first request of an isolate parses `watershed_ids.csv`: up to ~240), search 5 / 9, locate 4–6 / 82, MCP 8 / 34, intersect 4–164 / 295, geometry 267–364 / 522. Cold geometry of a level-1 basin makes ~35 fetches, ~70 subrequests (each GitHub release download is a redirect, which counts twice), so it needs Workers Paid: Free allows 10 ms CPU and 50 subrequests.
 
-## Cloudflare Worker (deployed, not production)
-
-Worker `ryuiki-watershed-api` on the ryuiki Cloudflare account (`cf` profile `ryuiki-od`; the account also runs Toban's Workers and `ryuiki-toban-bridge`, do not touch them), served only at its `workers.dev` URL. No bindings, vars or secrets. Its responses match production's (status and body; geometry coordinates differ by ≤ 1.5e-14° from workerd's Math).
-
-It stays off `resolver.ryuiki.org` because the account is on Workers **Free** (10 ms CPU, 50 subrequests per request), measured 2026-12-13 (CPU ms, p50 / max over 8–16 requests, max = a cold isolate or uncached tiles):
-
-| request                                                                                                                               | CPU p50 / max |
-| ------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `/`, `/v0/meta` (warm), `/v0/openapi.json`, `/v0/watersheds/{id}`                                                                     | 0 / 1         |
-| first request of an isolate (parses `watershed_ids.csv`; building the index at module scope instead still put 240 ms on that request) | 120–240       |
-| `/v0/watersheds?q=`                                                                                                                   | 4 / 6         |
-| `/v0/locate`                                                                                                                          | 1–4 / 48      |
-| `POST /mcp` (`tools/list`, `find_watershed_by_location`)                                                                              | 3 / 29        |
-| `POST /v0/intersect`                                                                                                                  | 2–6 / 412     |
-| `/v0/watersheds/{id}/geometry`                                                                                                        | 19–104 / 387  |
-
-Geometry of a level-1 basin (`830307`) needs more than 50 subrequests (up to 32 tiles plus directories, and each GitHub release download is a redirect, which counts twice), so it is a 502 `upstream_error` on Free; a level-4 unit fails the same way on a cold isolate. No request hit error 1102 in these runs, but that is Cloudflare's leniency, not headroom. Moving the domain needs Workers Paid (or fewer, cheaper reads); then add `domains: ["resolver.ryuiki.org"]` to `cloudflare.config.ts`, delete the CNAME to Vercel first (`cf deploy` only creates the record when the hostname has none; the hostname is down until the deploy finishes), deploy, and compare with the Vercel deploy. Rollback: remove `domains`, redeploy, confirm the custom domain is detached from the Worker (dashboard or the Workers domains API), recreate the CNAME.
+Rollback to Vercel: the Vercel project `ryuiki-resolver` still exists and serves its last production deployment (it was built from the Vercel build files this PR removed). Detach the custom domain from the Worker (remove `domains`, `cf deploy`, and confirm in the dashboard that it is gone, which also removes its DNS record), then recreate the record it replaced: `CNAME resolver.ryuiki.org → 067402fba526e1ec.vercel-dns-016.com`, DNS only (not proxied), TTL auto (`cf dns records create -z ryuiki.org --body '{"type":"CNAME","name":"resolver.ryuiki.org","content":"067402fba526e1ec.vercel-dns-016.com","proxied":false,"ttl":1}'`). Vercel must still have the domain on the project.
 
 ## Invariants
 

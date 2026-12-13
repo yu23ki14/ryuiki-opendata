@@ -1,4 +1,4 @@
-/** Node `http` (req, res) ↔ Web Request/Response, for the local server and the Vercel functions. */
+/** Node `http` (req, res) ↔ Web Request/Response, for the local server (scripts/serve.ts) and catalog-factory. */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 

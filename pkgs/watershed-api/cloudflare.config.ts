@@ -13,7 +13,9 @@ export default defineConfig({
     // (used only by the local/stdio paths, never called in the Worker).
     compatibilityFlags: ["nodejs_compat"],
     entrypoint: "src/worker.ts",
-    workersDev: true,
+    // The only public entry; `cf deploy` keeps its DNS record and certificate.
+    domains: ["resolver.ryuiki.org"],
+    workersDev: false,
     observability: { enabled: true, headSamplingRate: 1 },
   },
 });

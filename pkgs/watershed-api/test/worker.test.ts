@@ -57,6 +57,10 @@ describe("worker fetch", () => {
     expect((body.counts as { total: number }).total).toBe(
       onDisk.trim().split("\n").length - 1,
     );
+    for (const path of ["/v0", "/v0/"])
+      expect(((await (await get(path)).json()) as typeof body).counts).toEqual(
+        body.counts,
+      );
     const w = await get("/v0/watersheds/830307");
     expect(await w.json()).toMatchObject({
       name: "相模川",
@@ -144,7 +148,8 @@ describe("cloudflare.config.ts", () => {
         name: "ryuiki-watershed-api",
         entrypoint: "src/worker.ts",
         compatibilityFlags: ["nodejs_compat"],
-        workersDev: true,
+        domains: ["resolver.ryuiki.org"],
+        workersDev: false,
       },
     });
   });

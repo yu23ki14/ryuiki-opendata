@@ -3,18 +3,17 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "流域 ID・名前・位置から流域を引く REST API と MCP（v0、デモ用。Vercel Functions。Cloudflare Workers 版も同梱）",
+  "description": "流域 ID・名前・位置から流域を引く REST API と MCP（v0、デモ用。Cloudflare Workers）",
   "license": "MPL-2.0",
   "scripts": {
-    "dev": "tsx scripts/serve.ts",
+    "dev": "cf dev --port 5175",
+    "dev:node": "tsx scripts/serve.ts",
     "mcp:stdio": "tsx src/stdio.ts",
-    "dev:worker": "cf dev --port 5178",
-    "build": "node scripts/build.mjs",
-    "deploy:worker": "cf deploy",
-    "deploy:worker:dry": "cf deploy --dry-run",
+    "deploy": "cf deploy",
+    "deploy:dry": "cf deploy --dry-run",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "verify": "tsc --noEmit && vitest run && node scripts/build.mjs && node scripts/check-build.mjs && node scripts/check-worker.mjs"
+    "verify": "tsc --noEmit && vitest run && node scripts/check-worker.mjs"
   },
   "dependencies": {
     "@mapbox/vector-tile": "^3.0.0",
