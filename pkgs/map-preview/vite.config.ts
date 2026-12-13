@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import {
@@ -9,15 +10,9 @@ import {
   type LayerEntry,
   parseRange,
   resolveLayer,
-} from "./server/layers";
-import {
-  loadRelease,
-  ReleaseMismatchError,
-  type ReleasePin,
-  releaseLayerId,
-  releaseUrl,
-} from "./server/release";
-import { INDEX_FILE, LAYER_INDEX, LAYERS_BASE } from "./src/layerUrls";
+} from "./server/layers.ts";
+import { type ReleasePin, releaseLayerId } from "./server/releasePin.ts";
+import { INDEX_FILE, LAYER_INDEX, LAYERS_BASE } from "./src/layerUrls.ts";
 
 const pkgDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(pkgDir, "../..");
@@ -29,8 +24,9 @@ const releasePin: ReleasePin = JSON.parse(
  * Layers at `/__layers/index.json` (list) and `/__layers/<id>` (file).
  * Dev: served live from the repo (with HTTP Range, which PMTiles needs), local
  * scratch outputs included.
- * Build: written into dist/ for a static host: published data/watersheds/
- * GeoJSON plus the release asset pinned in release.json.
+ * Build: written into the static assets (dist/client): published
+ * data/watersheds/ GeoJSON, and an index that also lists the release asset
+ * pinned in release.json, which the Worker serves (worker/index.ts).
  */
 function layers(): Plugin {
   return {
@@ -81,7 +77,9 @@ function layers(): Plugin {
         fs.createReadStream(file, { start, end }).pipe(res);
       });
     },
-    async generateBundle() {
+    generateBundle() {
+      // Only the client build carries the static assets.
+      if (this.environment.name !== "client") return;
       const list: LayerEntry[] = findLayers(repoRoot);
       for (const { id } of list) {
         this.emitFile({
@@ -91,16 +89,8 @@ function layers(): Plugin {
           source: fs.readFileSync(path.join(repoRoot, id)),
         });
       }
-      const release = await releaseAsset();
-      if (release) {
-        const id = releaseLayerId(releasePin);
-        list.push({ id, bytes: release.byteLength });
-        this.emitFile({
-          type: "asset",
-          fileName: `${LAYERS_BASE}/${id}`,
-          source: release,
-        });
-      }
+      // Over the 25 MiB static-asset limit: listed here, served by the Worker.
+      list.push({ id: releaseLayerId(releasePin), bytes: releasePin.bytes });
       this.emitFile({
         type: "asset",
         fileName: LAYER_INDEX,
@@ -110,41 +100,21 @@ function layers(): Plugin {
   };
 }
 
-/**
- * The pinned release asset (cached under node_modules/.cache). Bytes that do
- * not match release.json fail every build. A failed download fails a Vercel
- * build; elsewhere (local, CI) the build goes on without the layer, so CI does
- * not depend on the network.
- */
-async function releaseAsset(): Promise<Buffer | null> {
-  try {
-    return await loadRelease(
-      releasePin,
-      path.join(pkgDir, "node_modules/.cache/map-preview"),
-    );
-  } catch (e) {
-    const msg = `release asset ${releaseUrl(releasePin)} (release.json): ${String(e)}`;
-    if (process.env.VERCEL || e instanceof ReleaseMismatchError)
-      throw new Error(msg);
-    console.warn(`\n[map-preview] skipped ${msg}`);
-    return null;
-  }
-}
-
 export default defineConfig(({ command, mode }) => {
-  // The public OSM tile servers must not back a public site, so a Vercel
-  // build needs the MapTiler key (see AGENTS.md). Local/CI builds may omit it.
+  // The public OSM tile servers must not back a public site, so a build for
+  // deploy (`pnpm map-preview deploy` sets MAP_PREVIEW_DEPLOY) needs the
+  // MapTiler key (see AGENTS.md). Local/CI builds may omit it.
   if (
     command === "build" &&
-    process.env.VERCEL &&
+    process.env.MAP_PREVIEW_DEPLOY &&
     !loadEnv(mode, pkgDir).VITE_MAPTILER_KEY
   ) {
     throw new Error(
-      "VITE_MAPTILER_KEY is not set. Add it to the Vercel project's environment variables (see pkgs/map-preview/.env.example).",
+      "VITE_MAPTILER_KEY is not set. Put it in pkgs/map-preview/.env.local (see .env.example) before deploying.",
     );
   }
   return {
-    plugins: [react(), layers()],
+    plugins: [react(), layers(), cloudflare()],
     // maplibre-gl's ESM build loads its worker relative to its own file;
     // pre-bundling moves it into .vite/deps and the worker then fails to load.
     optimizeDeps: { exclude: ["maplibre-gl"] },

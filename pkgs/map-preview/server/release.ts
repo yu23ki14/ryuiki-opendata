@@ -2,28 +2,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-/**
- * A published GitHub release asset the static build ships same-origin
- * (release.json). GitHub's download URLs send no CORS headers, so the browser
- * cannot read them directly; the build copies the file into dist/ instead.
- */
-export type ReleasePin = {
-  /** owner/name on GitHub. */
-  repo: string;
-  tag: string;
-  asset: string;
-  bytes: number;
-  sha256: string;
-};
+import { type ReleasePin, releaseUrl } from "./releasePin.ts";
 
-export function releaseUrl(pin: ReleasePin): string {
-  return `https://github.com/${pin.repo}/releases/download/${encodeURIComponent(pin.tag)}/${encodeURIComponent(pin.asset)}`;
-}
-
-/** Layer id of the pinned asset (`release/<tag>/<asset>`), served under the same layer paths as data/. */
-export function releaseLayerId(pin: ReleasePin): string {
-  return `release/${pin.tag}/${pin.asset}`;
-}
+export { type ReleasePin, releaseLayerId, releaseUrl } from "./releasePin.ts";
 
 /** Why `data` is not the pinned asset, or null when size and sha256 match. */
 export function checkAsset(data: Uint8Array, pin: ReleasePin): string | null {
