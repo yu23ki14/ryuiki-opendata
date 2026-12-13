@@ -25,6 +25,18 @@ import type { Activity, Extras, KukanClient } from "./kukan";
 
 export const EXTRAS_CONTRIBUTOR = "toban_contributor";
 export const EXTRAS_THANKS = "toban_thanks";
+/** `<chainId>:<hatId>` once the creator is known to wear the contributor hat. */
+export const EXTRAS_ROLE = "toban_role";
+
+/** The THX was sent but `toban_thanks` could not be set to its tx: report the tx. */
+class SentButUnrecorded extends Error {
+  constructor(
+    readonly tx: Hex,
+    cause: unknown,
+  ) {
+    super(`sent ${tx}, but recording it failed: ${errorText(cause)}`);
+  }
+}
 
 export type Outcome = {
   packageId: string;
@@ -116,17 +128,19 @@ async function handle(deps: SyncDeps, event: Activity): Promise<Outcome> {
     if (pkg?.state !== "active")
       return { ...base, status: "skipped_not_active" };
     if (pkg.private) return { ...base, status: "skipped_private" };
-    if (
-      ownerOrg &&
-      pkg.ownerOrg !== ownerOrg &&
-      event.organization?.name !== ownerOrg
-    )
+    if (!inOrg(ownerOrg, pkg.organization ?? null))
       return { ...base, status: "skipped_other_org" };
     const extras = pkg.extras ?? {};
     const thanks = deps.config.thanks;
+    const role = `${deps.chain.chainId}:${deps.config.chain.contributorHatId}`;
     // Done before: skip the identity and chain calls, so a week of old
-    // events does not crowd out new ones.
-    if (extras[EXTRAS_CONTRIBUTOR] && (!thanks || extras[EXTRAS_THANKS]))
+    // events does not crowd out new ones. A failed hat leaves no
+    // `toban_role`, so it is tried again.
+    if (
+      extras[EXTRAS_CONTRIBUTOR] &&
+      extras[EXTRAS_ROLE] === role &&
+      (!thanks || extras[EXTRAS_THANKS])
+    )
       return { ...base, status: "already_done" };
     if (!pkg.creatorUserId) return { ...base, status: "skipped_no_creator" };
     const wallet = await deps.identity.walletOf(pkg.creatorUserId);
@@ -168,18 +182,22 @@ async function handle(deps: SyncDeps, event: Activity): Promise<Outcome> {
         out.thanks = sent ? "sent" : "already";
         if (sent) out.thanksTx = sent;
       } catch (e) {
-        out.thanks = "failed";
+        if (e instanceof SentButUnrecorded) {
+          out.thanks = "sent";
+          out.thanksTx = e.tx;
+        } else out.thanks = "failed";
         errors.push(`thanks: ${errorText(e)}`);
       }
     }
 
-    // Credit even when the THX is off or failed; sendThanks already wrote it otherwise.
-    if (out.thanks !== "sent")
-      await deps.kukan.updateExtras(pkg.id, (x) =>
-        x[EXTRAS_CONTRIBUTOR] === wallet
-          ? null
-          : { ...x, [EXTRAS_CONTRIBUTOR]: wallet },
-      );
+    // Credit even when the THX is off or failed; record the role only once it is worn.
+    const credit: Extras = { [EXTRAS_CONTRIBUTOR]: wallet };
+    if (out.hat !== "failed") credit[EXTRAS_ROLE] = role;
+    await deps.kukan.updateExtras(pkg.id, (x) =>
+      Object.entries(credit).every(([k, v]) => x[k] === v)
+        ? null
+        : { ...x, ...credit },
+    );
     if (errors.length)
       return { ...out, status: "error", error: errors.join("; ") };
     return out;
@@ -220,10 +238,14 @@ async function sendThanks(
       });
     throw e;
   }
-  await deps.kukan.updateExtras(packageId, (x) => ({
-    ...x,
-    [EXTRAS_THANKS]: `${deps.chain.chainId}:${tx}`,
-  }));
+  try {
+    await deps.kukan.updateExtras(packageId, (x) => ({
+      ...x,
+      [EXTRAS_THANKS]: `${deps.chain.chainId}:${tx}`,
+    }));
+  } catch (e) {
+    throw new SentButUnrecorded(tx, e);
+  }
   return tx;
 }
 

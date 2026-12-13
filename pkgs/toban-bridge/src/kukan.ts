@@ -55,6 +55,8 @@ export type KukanPackage = {
   maintainer?: string | null;
   maintainerEmail?: string | null;
   ownerOrg: string | null;
+  /** The owner organization, as GET returns it (not sent back on PUT). */
+  organization?: { id: string; name: string } | null;
   private: boolean;
   type?: string | null;
   creatorUserId: string | null;

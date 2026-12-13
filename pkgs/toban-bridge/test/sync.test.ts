@@ -5,6 +5,7 @@ import { IdentityClient } from "../src/identity";
 import { KukanClient, type KukanPackage } from "../src/kukan";
 import {
   EXTRAS_CONTRIBUTOR,
+  EXTRAS_ROLE,
   EXTRAS_THANKS,
   type SyncDeps,
   sync,
@@ -346,6 +347,51 @@ describe("sync", () => {
       thanks: "sent",
     });
     expect(chain.thanks).toHaveLength(1);
+  });
+
+  it("tries a failed role again on the next run", async () => {
+    kukan.publish({ id: "p1", name: "sagami-wq" }, RECENT);
+    const mintHat = chain.mintHat.bind(chain);
+    chain.mintHat = async () => {
+      throw new Error("rpc blip");
+    };
+    await sync(deps(null));
+    expect(EXTRAS_ROLE in (kukan.packages.get("p1")?.extras ?? {})).toBe(false);
+
+    chain.mintHat = mintHat;
+    const r = await sync(deps(null));
+    expect(r.outcomes[0]).toMatchObject({ status: "done", hat: "minted" });
+    expect(kukan.packages.get("p1")?.extras?.[EXTRAS_ROLE]).toBe("84532:42");
+
+    const third = await sync(deps(null));
+    expect(third.outcomes[0].status).toBe("already_done");
+  });
+
+  it("skips a dataset moved to another organization since, even with the org given by name", async () => {
+    const pkg = kukan.publish({ id: "p1", name: "moved" }, RECENT);
+    pkg.ownerOrg = "00000000-0000-4000-8000-000000000999";
+    const d = deps();
+    d.config.kukan.ownerOrg = "ryuiki-opendata";
+    const r = await sync(d);
+    expect(r.outcomes[0].status).toBe("skipped_other_org");
+  });
+
+  it("reports the tx when the THX was sent but could not be recorded", async () => {
+    kukan.publish({ id: "p1", name: "sagami-wq" }, RECENT);
+    const fetch = kukan.fetch;
+    let puts = 0;
+    kukan.fetch = async (input, init) => {
+      if (init?.method === "PUT" && ++puts === 2)
+        return new Response('{"detail":"down"}', { status: 503 });
+      return fetch(input, init);
+    };
+    const r = await sync(deps());
+    expect(r.outcomes[0]).toMatchObject({ status: "error", thanks: "sent" });
+    expect(r.outcomes[0].thanksTx).toMatch(/^0x/);
+    expect(r.outcomes[0].error).toContain(r.outcomes[0].thanksTx);
+    expect(kukan.packages.get("p1")?.extras?.[EXTRAS_THANKS]).toMatch(
+      /^pending:/,
+    );
   });
 
   it("does not send when another run's claim replaced ours", async () => {

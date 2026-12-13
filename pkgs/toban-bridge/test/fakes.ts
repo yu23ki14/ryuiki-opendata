@@ -100,7 +100,16 @@ export class FakeKukan {
       const pkg = this.packages.get(id);
       // KUKAN's GET without ?state= serves active datasets only.
       if (pkg?.state !== "active") return json(404, { detail: "Not found" });
-      if (method === "GET") return json(200, structuredClone(pkg));
+      if (method === "GET")
+        return json(200, {
+          ...structuredClone(pkg),
+          organization: pkg.ownerOrg
+            ? {
+                id: pkg.ownerOrg,
+                name: pkg.ownerOrg === ORG ? "ryuiki-opendata" : "other",
+              }
+            : null,
+        });
       if (method === "PUT") {
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;
         this.puts.push({ id, body });

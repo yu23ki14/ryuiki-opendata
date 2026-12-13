@@ -33,11 +33,12 @@ Written in #55/#56 and yu23ki14/kukan#1; change them there first.
 
 - Undecided in #45: the chain/workspace (`CHAIN_ID`, contract addresses, `CONTRIBUTOR_HAT_ID`) and whose allowance pays the THX (`THX_*`). Read them only in `src/config.ts`; never hard-code one. No `THX_FROM` → no THX, the role and credit still happen.
 - Count only publications, filtered here (the feed has every type): public, in `KUKAN_OWNER_ORG` (id or name), re-checked against the dataset as it is now. Drafts and updates never count.
-- A dataset already credited (and thanked, when THX is on) is skipped before any identity or chain call, so a week of old events stays cheap.
+- A dataset already credited, with `toban_role` (`<chainId>:<hatId>`, written only once the hat is worn) and `toban_thanks` (when THX is on), is skipped before any identity or chain call, so a week of old events stays cheap and a failed hat is retried.
+- Publication is judged from the event (ADR-075 hides what happened while a dataset was private): a dataset published private and made public later is not counted. Intended for now; revisit with limited sharing (P2).
 - Never send twice. The hat: `isWearerOfHat` first. The THX: simulate first (a revert writes nothing), then claim `extras.toban_thanks` with `pending:<time>:<nonce>` and read it back, send, set `<chainId>:<txHash>`; any value means "already". Only a failed simulation (`NotSentError`) removes the claim; anything after the send leaves `pending` for a human to check on-chain. KUKAN's PUT has no compare-and-set, so runs must not overlap (one cron; no manual run while it is on).
 - A failed hat does not hold back the THX or the credit; the outcome is `error` with both reasons. Error texts use viem's `shortMessage` (the full message holds the RPC URL, often with a key).
 - `THX_AMOUNT` is in whole THX (18 decimals).
-- KUKAN's PUT on a published dataset replaces it whole: `KukanClient.mergeExtras` re-reads and sends every field back (`fullBody`). If KUKAN adds a package field, add it to `fullBody` or the bridge will clear it.
+- KUKAN's PUT on a published dataset replaces it whole: `KukanClient.updateExtras` re-reads and sends every field back (`fullBody`). If KUKAN adds a package field, add it to `fullBody` or the bridge will clear it.
 - The user's KUKAN token is used for one `/users/me` call: never stored, logged, or put in a response (tested). The Node adapter never prints the request.
 - `BRIDGE_PRIVATE_KEY` is for test networks. Before mainnet, move signing to Turnkey with a policy limited to `mintHat`/`mintFrom` (#45) — not done yet.
 - Deploying, creating the Toban workspace and granting hats are human decisions.
