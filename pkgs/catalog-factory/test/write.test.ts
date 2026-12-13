@@ -734,7 +734,8 @@ describe("registering a draft", () => {
     expect(String(r.body.message)).toContain("GeoJSON");
     expect(String(r.body.message)).toContain("CSV");
     // A resource without a format: KUKAN's 415 gives the same answer.
-    kukan.resources.get(id)!.format = null;
+    const res = kukan.resources.get(id);
+    if (res) res.format = null;
     kukan.jsonFailure = 415;
     const k = await call("tag_watersheds", {
       name: "ws-csv",
