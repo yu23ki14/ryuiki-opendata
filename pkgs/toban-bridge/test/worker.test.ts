@@ -27,6 +27,9 @@ const SYNC_ENV = {
   TURNKEY_SIGNER_ADDRESS: `0x${"4".repeat(40)}`,
   TURNKEY_API_PUBLIC_KEY: `02${"5".repeat(64)}`,
   TURNKEY_API_PRIVATE_KEY: "6".repeat(64),
+  SHARE_HAT_ID:
+    "0x0000000100020003000000000000000000000000000000000000000000000000",
+  HATS_FRACTION_TOKEN_MODULE_ADDRESS: `0x${"f".repeat(40)}`,
 };
 
 afterEach(() => {
@@ -97,7 +100,33 @@ describe("worker scheduled", () => {
     expect(kukan.packages.get("p1")?.extras?.[EXTRAS_CONTRIBUTOR]).toBe(alice);
     expect(JSON.parse(String(log.mock.calls[0][0]))).toMatchObject({
       sync: "ok",
-      datasets: 1,
+      events: 1,
+      insufficientBudget: 0,
+      pendingReview: [],
+    });
+  });
+
+  it("logs an empty share budget as an error, without throwing", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const kukan = new FakeKukan();
+    const identity = new FakeIdentity();
+    const chain = new FakeChain();
+    chain.balance = 1n;
+    identity.wallets.set("alice", getAddress(`0x${"a".repeat(40)}`));
+    kukan.publish(
+      { id: "p1", name: "sagami-wq" },
+      new Date(Date.now() - 60_000).toISOString(),
+    );
+
+    const result = await scheduledSync(SYNC_ENV, {
+      fetch: router(kukan, identity),
+      chain,
+    });
+
+    expect(result?.outcomes[0].status).toBe("insufficient_budget");
+    expect(JSON.parse(String(error.mock.calls[0][0]))).toMatchObject({
+      sync: "insufficient_budget",
+      insufficientBudget: 1,
     });
   });
 

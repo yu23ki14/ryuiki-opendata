@@ -1,8 +1,12 @@
 import {
   type Address,
   custom,
+  decodeFunctionData,
   type Hex,
+  hexToBigInt,
+  hexToString,
   keccak256,
+  parseAbi,
   parseTransaction,
   recoverTransactionAddress,
 } from "viem";
@@ -220,6 +224,7 @@ describe("signTransaction", () => {
 function fakeNode(fail: { estimate?: boolean; send?: boolean } = {}) {
   const sent: Hex[] = [];
   const methods: string[] = [];
+  const calls: { to: Address; data: Hex }[] = [];
   const transport = custom({
     async request({ method, params }: { method: string; params?: unknown }) {
       methods.push(method);
@@ -227,8 +232,10 @@ function fakeNode(fail: { estimate?: boolean; send?: boolean } = {}) {
       switch (method) {
         case "eth_chainId":
           return "0x2105";
-        case "eth_call":
-          return `0x${"0".repeat(63)}1`; // true (mintFrom returns bool)
+        case "eth_call": {
+          calls.push(p[0] as { to: Address; data: Hex });
+          return `0x${(1234).toString(16).padStart(64, "0")}`; // balanceOf; ignored by safeTransferFrom
+        }
         case "eth_getTransactionCount":
           return "0x3";
         case "eth_estimateGas":
@@ -279,23 +286,39 @@ function fakeNode(fail: { estimate?: boolean; send?: boolean } = {}) {
       }
     },
   });
-  return { sent, methods, transport };
+  return { sent, methods, calls, transport };
 }
+
+const MODULE: Address = `0x${"d".repeat(40)}`;
+const HAT_ID =
+  0x0000000100020003000000000000000000000000000000000000000000000000n;
 
 const chainConfig = (): SyncConfig["chain"] => ({
   chainId: 8453,
   rpcUrl: "http://rpc.test",
   signer: config(),
+  shareModule: MODULE,
+  shareHatId: HAT_ID,
 });
 
-const MINT = {
-  token: `0x${"d".repeat(40)}` as Address,
-  from: `0x${"c".repeat(40)}` as Address,
+const TRANSFER = {
   to: `0x${"e".repeat(40)}` as Address,
-  value: 1n,
-  relatedRoles: [],
+  amount: 100n,
   data: "https://catalog.test/dataset/x",
 };
+
+/** `getTokenId(hatId, wearer)` = keccak256(abi.encodePacked(uint256, address)), spelled out. */
+const tokenIdOf = (hatId: bigint, wearer: Address) =>
+  hexToBigInt(
+    keccak256(
+      `0x${hatId.toString(16).padStart(64, "0")}${wearer.slice(2).toLowerCase()}`,
+    ),
+  );
+
+const SHARES = parseAbi([
+  "function balanceOf(address account, uint256 id) view returns (uint256)",
+  "function safeTransferFrom(address from, address to, uint256 id, uint256 amount, bytes data)",
+]);
 
 describe("viemChain with Turnkey", () => {
   it("is the Turnkey wallet: writes signed there, sent to the RPC", async () => {
@@ -307,7 +330,9 @@ describe("viemChain with Turnkey", () => {
     });
     expect(chain.bridge).toBe(wallet.address);
 
-    const hash = await chain.mintThanks(MINT);
+    expect(chain.shareTokenId).toBe(tokenIdOf(HAT_ID, wallet.address));
+
+    const hash = await chain.transferShare(TRANSFER);
     expect(node.sent).toHaveLength(1);
     const raw = node.sent[0] as `0x02${string}`;
     expect(hash).toBe(keccak256(raw));
@@ -316,7 +341,22 @@ describe("viemChain with Turnkey", () => {
     ).toBe(wallet.address);
     const tx = parseTransaction(raw);
     expect(tx.chainId).toBe(8453);
-    expect(tx.data?.slice(0, 10)).toBe("0x40062e89"); // ThanksToken.mintFrom
+    expect(tx.to?.toLowerCase()).toBe(MODULE);
+    expect(tx.data?.slice(0, 10)).toBe("0xf242432a"); // safeTransferFrom, the policy's only selector
+    const call = decodeFunctionData({ abi: SHARES, data: tx.data as Hex });
+    expect(call.functionName).toBe("safeTransferFrom");
+    const [from, to, id, amount, data] = call.args as [
+      Address,
+      Address,
+      bigint,
+      bigint,
+      Hex,
+    ];
+    expect(from).toBe(wallet.address);
+    expect(to.toLowerCase()).toBe(TRANSFER.to);
+    expect(id).toBe(tokenIdOf(HAT_ID, wallet.address));
+    expect(amount).toBe(100n);
+    expect(hexToString(data)).toBe(TRANSFER.data);
     expect(tk.calls.map((c) => c.body.type)).toEqual([
       "ACTIVITY_TYPE_SIGN_TRANSACTION_V2",
     ]);
@@ -333,7 +373,14 @@ describe("viemChain with Turnkey", () => {
       fetch: tk.fetch,
       transport: node.transport,
     });
-    await chain.checkThanks(MINT);
+    expect(await chain.shareBalance()).toBe(1234n);
+    const read = decodeFunctionData({ abi: SHARES, data: node.calls[0].data });
+    expect(node.calls[0].to.toLowerCase()).toBe(MODULE);
+    expect(read).toEqual({
+      functionName: "balanceOf",
+      args: [wallet.address, tokenIdOf(HAT_ID, wallet.address)],
+    });
+    await chain.checkTransfer(TRANSFER);
     expect(tk.calls).toHaveLength(0);
     expect(node.sent).toHaveLength(0);
   });
@@ -345,9 +392,9 @@ describe("viemChain with Turnkey", () => {
       fetch: tk.fetch,
       transport: node.transport,
     });
-    const minted = chain.mintThanks(MINT);
-    await expect(minted).rejects.toBeInstanceOf(NotSentError);
-    await expect(minted).rejects.toThrow(/No policies evaluated/);
+    const sent = chain.transferShare(TRANSFER);
+    await expect(sent).rejects.toBeInstanceOf(NotSentError);
+    await expect(sent).rejects.toThrow(/No policies evaluated/);
     expect(tk.calls).toHaveLength(1);
     expect(node.sent).toHaveLength(0);
   });
@@ -359,7 +406,9 @@ describe("viemChain with Turnkey", () => {
       fetch: tk.fetch,
       transport: node.transport,
     });
-    await expect(chain.mintThanks(MINT)).rejects.toBeInstanceOf(NotSentError);
+    await expect(chain.transferShare(TRANSFER)).rejects.toBeInstanceOf(
+      NotSentError,
+    );
     expect(tk.calls).toHaveLength(0);
   });
 
@@ -370,9 +419,9 @@ describe("viemChain with Turnkey", () => {
       fetch: tk.fetch,
       transport: node.transport,
     });
-    const minted = chain.mintThanks(MINT);
-    await expect(minted).rejects.toThrow();
-    await expect(minted).rejects.not.toBeInstanceOf(NotSentError);
+    const sent = chain.transferShare(TRANSFER);
+    await expect(sent).rejects.toThrow();
+    await expect(sent).rejects.not.toBeInstanceOf(NotSentError);
     expect(tk.calls).toHaveLength(1);
   });
 });

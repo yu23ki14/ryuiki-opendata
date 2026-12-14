@@ -33,12 +33,29 @@ export async function scheduledSync(env: Env, o: Overrides = {}) {
   try {
     const result = await runSync(config, o);
     const errors = result.outcomes.filter((x) => x.status === "error");
-    (errors.length ? console.error : console.log)(
+    // A human has to act on these, so they are logged loudly too: the bridge
+    // ran out of shares, or a claim from an earlier send is still pending.
+    const short = result.outcomes.filter(
+      (x) => x.status === "insufficient_budget",
+    );
+    const pending = result.outcomes
+      .filter((x) => x.status === "pending_review")
+      .map(({ packageId, userId }) => ({ packageId, userId }));
+    const status = errors.length
+      ? "error"
+      : short.length
+        ? "insufficient_budget"
+        : pending.length
+          ? "pending_review"
+          : "ok";
+    (status === "ok" ? console.log : console.error)(
       JSON.stringify({
-        sync: errors.length ? "error" : "ok",
+        sync: status,
         since: result.since,
-        datasets: result.outcomes.length,
+        events: result.outcomes.length,
         errors: errors.map(({ packageId, error }) => ({ packageId, error })),
+        insufficientBudget: short.length,
+        pendingReview: pending,
         truncated: result.truncated,
       }),
     );

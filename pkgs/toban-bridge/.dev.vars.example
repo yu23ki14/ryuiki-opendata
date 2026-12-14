@@ -1,8 +1,8 @@
 # pkgs/toban-bridge — copy to .dev.vars for `pnpm toban-bridge dev` (cf dev).
 # Never commit .dev.vars. On the deployed Worker these are secrets
 # (`cf workers secrets update`), except the plain vars in cloudflare.config.ts.
-# See AGENTS.md for what each one means. Values marked (未決) depend on
-# decisions #45 has not made yet; nothing in the code assumes them.
+# See AGENTS.md for what each one means. The chain and workspace values are
+# not decided yet (#66); nothing in the code assumes them.
 
 # --- /connect (#55) ---
 KUKAN_API_URL=http://localhost:3000
@@ -18,20 +18,21 @@ VERIFIER_ISSUER=kukan-toban-bridge
 
 # --- /api/sync (#56) ---
 # The bridge's own KUKAN user: editor in the 流域オープンデータ organization.
+# Its own updates (its extras writes) earn no shares; found via /users/me.
 KUKAN_API_TOKEN=
 # Count only datasets of this organization (its id). Empty = every organization.
 KUKAN_OWNER_ORG=
 TOBAN_IDENTITY_URL=
 TOBAN_LOOKUP_SECRET=
-# (未決 5) which chain and workspace
+# Chain and Toban workspace (#66): Base is 8453.
 CHAIN_ID=84532
 RPC_URL=
-# (未決 4) whose allowance the per-dataset THX uses. Empty THX_FROM = no THX.
-THX_FROM=
-THX_FROM_HAT_IDS=
-# In whole THX (18 decimals), e.g. 1 or 0.5
-THX_AMOUNT=
-THANKS_TOKEN_ADDRESS=
+# The "データ管理者" role hat the admin put on the bridge's signing address
+# (decimal or 0x hex), and the workspace's HatsFractionTokenModule. The bridge
+# transfers its own shares of that role (token id getTokenId(SHARE_HAT_ID,
+# bridge)); how many per contribution is in src/share-amounts.ts, not here.
+SHARE_HAT_ID=
+HATS_FRACTION_TOKEN_MODULE_ADDRESS=
 # Writes are signed by Turnkey (AGENTS.md > Turnkey). Deployed: the three
 # plain vars are in cloudflare.config.ts, the API key pair is a secret.
 # TURNKEY_API_BASE_URL defaults to https://api.turnkey.com.

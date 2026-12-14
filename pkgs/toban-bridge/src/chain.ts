@@ -1,9 +1,12 @@
 /**
  * The on-chain calls the bridge makes, behind an interface so tests run
- * without a chain. Contract shape is hackdays-io/toban `pkgs/contract`:
- * `ThanksToken.mintFrom(from, to, value, relatedRoles, data)` (needs `from`'s
- * `approveMint` to the bridge's wallet). The bridge mints no hats; #66
- * replaces the THX with transfers of its own role's shares.
+ * without a chain. Contract shape is hackdays-io/toban `pkgs/contract`
+ * `HatsFractionTokenModule` (ERC-1155 role shares, token id
+ * `getTokenId(hatId, wearer)` = `keccak256(abi.encodePacked(hatId, wearer))`).
+ * An admin puts the "データ管理者" role hat on the bridge's wallet and issues
+ * its shares; the bridge only transfers its own shares
+ * (`safeTransferFrom(bridge, to, tokenId, amount, data)`) to contributors
+ * (#66). It mints nothing and puts no hat on anyone.
  *
  * Writes are signed by the Turnkey wallet (`src/signer/turnkey.ts`, policy in
  * `turnkey/policy.json`); reads and simulations go to the RPC.
@@ -14,8 +17,11 @@ import {
   createPublicClient,
   createWalletClient,
   defineChain,
+  encodePacked,
   type Hex,
+  hexToBigInt,
   http,
+  keccak256,
   parseAbi,
   stringToHex,
   type Transport,
@@ -23,13 +29,11 @@ import {
 import type { SyncConfig } from "./config";
 import { TurnkeyError, turnkeyAccount } from "./signer/turnkey";
 
-export type MintThanks = {
-  token: Address;
-  from: Address;
+/** Shares of the bridge's role, sent from the bridge to `to`. */
+export type ShareTransfer = {
   to: Address;
-  value: bigint;
-  relatedRoles: { hatId: bigint; wearer: Address }[];
-  /** Stored on-chain (subgraph `MintThanksToken.data`) as UTF-8. */
+  amount: bigint;
+  /** Passed to the receiver as `data` (UTF-8): the dataset's URL. */
   data: string;
 };
 
@@ -38,17 +42,30 @@ export class NotSentError extends Error {}
 
 export interface Chain {
   readonly chainId: number;
-  /** The bridge's own address (THX may not be minted to it). */
+  /** The bridge's own address: the wearer of the share role, and the sender. */
   readonly bridge: Address;
-  /** Simulates `mintThanks` only: throws `NotSentError` when it would revert. */
-  checkThanks(m: MintThanks): Promise<void>;
+  /** The bridge's share token: `getTokenId(SHARE_HAT_ID, bridge)`. */
+  readonly shareTokenId: bigint;
+  /** The bridge's own balance of its share token. */
+  shareBalance(): Promise<bigint>;
+  /** Simulates `transferShare` only: throws `NotSentError` when it would revert. */
+  checkTransfer(t: ShareTransfer): Promise<void>;
   /** Throws `NotSentError` when nothing reached the chain. */
-  mintThanks(m: MintThanks): Promise<Hex>;
+  transferShare(t: ShareTransfer): Promise<Hex>;
 }
 
-const THANKS_ABI = parseAbi([
-  "struct RelatedRole { uint256 hatId; address wearer; }",
-  "function mintFrom(address from, address to, uint256 value, RelatedRole[] relatedRoles, bytes data) returns (bool)",
+/** `HatsFractionTokenModule.getTokenId(hatId, wearer)`, computed locally. */
+export function shareTokenId(hatId: bigint, wearer: Address): bigint {
+  return hexToBigInt(
+    keccak256(encodePacked(["uint256", "address"], [hatId, wearer])),
+  );
+}
+
+// Only the plain ERC-1155 balanceOf: the module's 3-argument overload returns
+// the default supply for a wearer who is not yet a recipient.
+const SHARES_ABI = parseAbi([
+  "function balanceOf(address account, uint256 id) view returns (uint256)",
+  "function safeTransferFrom(address from, address to, uint256 id, uint256 amount, bytes data)",
 ]);
 
 export type ChainOptions = {
@@ -74,12 +91,13 @@ export function viemChain(c: SyncConfig["chain"], o: ChainOptions = {}): Chain {
   const pub = createPublicClient({ chain, transport });
   const wallet = createWalletClient({ chain, transport, account });
 
-  const thanksCall = (m: MintThanks) =>
+  const tokenId = shareTokenId(c.shareHatId, account.address);
+  const transferCall = (t: ShareTransfer) =>
     ({
-      address: m.token,
-      abi: THANKS_ABI,
-      functionName: "mintFrom",
-      args: [m.from, m.to, m.value, m.relatedRoles, stringToHex(m.data)],
+      address: c.shareModule,
+      abi: SHARES_ABI,
+      functionName: "safeTransferFrom",
+      args: [account.address, t.to, tokenId, t.amount, stringToHex(t.data)],
     }) as const;
 
   async function simulate(req: Parameters<typeof pub.simulateContract>[0]) {
@@ -119,10 +137,18 @@ export function viemChain(c: SyncConfig["chain"], o: ChainOptions = {}): Chain {
   return {
     chainId: c.chainId,
     bridge: account.address,
-    checkThanks: async (m) => {
-      await simulate(thanksCall(m));
+    shareTokenId: tokenId,
+    shareBalance: () =>
+      pub.readContract({
+        address: c.shareModule,
+        abi: SHARES_ABI,
+        functionName: "balanceOf",
+        args: [account.address, tokenId],
+      }),
+    checkTransfer: async (t) => {
+      await simulate(transferCall(t));
     },
-    mintThanks: (m) => send(thanksCall(m)),
+    transferShare: (t) => send(transferCall(t)),
   };
 }
 

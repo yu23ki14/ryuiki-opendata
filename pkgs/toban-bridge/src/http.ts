@@ -25,7 +25,7 @@ export type Overrides = {
 };
 
 /**
- * Stop starting new datasets after this long, so one run never runs into the
+ * Stop starting new events after this long, so one run never runs into the
  * next (the default schedule is every 15 min) and a manual request answers
  * while its client still waits.
  */
@@ -64,7 +64,7 @@ export async function runSync(
   });
   if (result.truncated)
     console.warn(
-      `sync: time budget ran out after ${result.outcomes.length} datasets`,
+      `sync: time budget ran out after ${result.outcomes.length} events`,
     );
   return result;
 }
