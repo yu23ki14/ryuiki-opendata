@@ -48,9 +48,9 @@
         "If a selector changes, update this file and the ABI in src/chain.ts."
       ],
       "_gaps": [
-        "`eth.tx.to` is not pinned yet: once the workspace's",
-        "HatsFractionTokenModule is known (HATS_FRACTION_TOKEN_MODULE_ADDRESS),",
-        "add `eth.tx.to == '<address>'` to the condition (#66).",
+        "`eth.tx.to` is not pinned, by decision (2026-12-14): each Toban",
+        "workspace has its own HatsFractionTokenModule, and the workspace is a",
+        "setting (HATS_FRACTION_TOKEN_MODULE_ADDRESS), not part of the policy.",
         "No rate limit: Turnkey's policy language has none."
       ],
       "parameters": {
