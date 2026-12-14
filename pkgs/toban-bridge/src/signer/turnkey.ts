@@ -52,12 +52,13 @@ type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
 /** Turnkey did not sign (refused by the policy, or the call failed): nothing was broadcast. */
 export class TurnkeyError extends Error {
-  constructor(
-    message: string,
-    readonly status?: number,
-  ) {
+  // A plain field, not a parameter property: scripts/ run this file with
+  // Node's type stripping, which rejects parameter properties.
+  readonly status?: number;
+  constructor(message: string, status?: number) {
     super(message);
     this.name = "TurnkeyError";
+    this.status = status;
   }
 }
 

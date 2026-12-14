@@ -12,5 +12,5 @@
     "isolatedModules": true,
     "types": ["node"]
   },
-  "include": ["src", "test", "cloudflare.config.ts"]
+  "include": ["src", "test", "scripts", "cloudflare.config.ts"]
 }
